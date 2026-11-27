@@ -105,7 +105,14 @@ class FrontierScanningStage:
         self.capture_profile = load_capture_profile(
             scanner_params.capture_profile or f"{method}_{DEFAULT_CAPTURE_PRESET}")
         self.render_profile = load_render_profile(scanner_params.render_profile or DEFAULT_RENDER_PROFILE)
-
+        from spektrafilm.model.frontier_vm import load_input_matrix, resolve_input_matrix_id
+        self.input_matrix = load_input_matrix(
+            resolve_input_matrix_id(getattr(self._fr, "input_matrix", "auto"), method))
+        self.output_lut = getattr(self._fr, "output_lut", "off")
+        if self.output_lut not in ("off", "fs3d_pd2srgb"):
+            raise ValueError(f"unknown Frontier output LUT {self.output_lut!r}")
+        if self.output_lut == "fs3d_pd2srgb" and self._fr.output_space != "sRGB":
+            raise ValueError("output_lut 'fs3d_pd2srgb' produces sRGB; set output_space='sRGB'")
 
         dc = np.asarray(film.data.density_curves, dtype=np.float64)
         self._data_min = np.minimum(0.0, -np.asarray(film_render_params.grain.density_min, dtype=np.float64))
@@ -128,6 +135,8 @@ class FrontierScanningStage:
                 cmy.append(np.interp(x, le[ok], dc[ok, c]))
             probes.append(cmy)
         d = np.asarray(instrument_density(self._capture_direct(np.asarray(probes)))) - self.base_density
+        from spektrafilm.model.frontier_vm import apply_input_matrix
+        d = np.asarray(apply_input_matrix(d, self.input_matrix))  # reference in matrixed space
         self.stock_reference = StockReference(d_mid=d[1], gamma=(d[2] - d[0]) / 1.0)
         if np.any(self.stock_reference.gamma <= 0):
             raise ValueError("film stock gives a non-positive instrument gamma; cannot render")
@@ -162,8 +171,15 @@ class FrontierScanningStage:
         return InstrumentRGB(s)
 
     def to_density(self, s: InstrumentRGB):
+        """Base-removed instrument density after the Frontier input matrix + gains.
+
+        This is the INSTRUMENT_DENSITY tap: with ``input_matrix='none'`` it is
+        the raw instrument density (previous behaviour); otherwise it is in the
+        matrixed space, the same space as ``stock_reference`` and the roll setup.
+        """
         from spektrafilm.model.frontier_render import instrument_density, remove_base
-        return remove_base(instrument_density(s), self.base_density)
+        from spektrafilm.model.frontier_vm import apply_input_matrix
+        return apply_input_matrix(remove_base(instrument_density(s), self.base_density), self.input_matrix)
 
     def render(self, d) -> np.ndarray:
         from spektrafilm.model.frontier_render import (
@@ -184,6 +200,13 @@ class FrontierScanningStage:
 
     def output(self, rendered: np.ndarray) -> np.ndarray:
         from spektrafilm.model.frontier_render import to_output
+        if self.output_lut == "fs3d_pd2srgb":
+            from spektrafilm.model.frontier_vm import apply_pd2srgb
+            enc = apply_pd2srgb(np.asarray(to_output(rendered, self.render_profile, "sRGB")))
+            if not self._io.output_cctf_encoding:
+                import colour
+                enc = colour.models.eotf_sRGB(enc)
+            return np.asarray(enc)
         return np.asarray(to_output(rendered, self.render_profile, self._fr.output_space,
                                     cctf_encoding=self._io.output_cctf_encoding))
 

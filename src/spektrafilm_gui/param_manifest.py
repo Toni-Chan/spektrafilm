@@ -46,6 +46,8 @@ from spektrafilm_gui.options import (
     FrontierContrasts,
     FrontierSharpness,
     FrontierOutputSpaces,
+    FrontierInputMatrices,
+    FrontierOutputLuts,
 )
 
 
@@ -633,6 +635,13 @@ FRONTIER_MANIFEST = GroupManifest(
                   tooltip="Per-roll density setup; only used by simulate_roll (batch), ignored for a single frame."),
         ParamSpec(f"{_FR}.output_space", tier="basic", enum=FrontierOutputSpaces,
                   tooltip="Frontier output colour space (sRGB or Adobe RGB)."),
+        ParamSpec(f"{_FR}.input_matrix", enum=FrontierInputMatrices,
+                  tooltip="Negative input density matrix + gains decoded from the SP500 software (official Fujifilm data; "
+                          "R,G,B channel order is an assumption). auto = SP500 unit 3163563 for frontier_sp500, none for "
+                          "frontier_sp3000; none = previous behaviour."),
+        ParamSpec(f"{_FR}.output_lut", enum=FrontierOutputLuts,
+                  tooltip="Optional Fujifilm FS3D_PD2Srgb 33^3 output LUT (sRGB only). The PD input is derived by "
+                          "inverting the LUT's neutral axis." + _EST),
     ),
 )
 

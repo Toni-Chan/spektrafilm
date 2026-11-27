@@ -54,6 +54,35 @@ These live in `src/spektrafilm/data/scanners/frontier_default.json`.
 | Sharpening | off | user setting dependent | FRT-16 |
 | Hyper Tone | 0 | user setting dependent | FRT-16 |
 
+## Frontier 500 software VM (SP500)
+
+Decoded offline (read-only) from the user's Frontier DIC II v2.0-0E-350 VM disk image (`FUJI SP500.vmdk`, 2016-11-22, Drive folder `1D9BBJd56TNoHdaW0-zdb-WVS94e6P4Vr`). Data: `src/spektrafilm/data/scanners/frontier_vm/frontier_vm_sp500.json` (provenance per entry) and `fs3d_pd2srgb_33.npy`; code: `spektrafilm.model.frontier_vm`. **official** here means copied verbatim from a Fujifilm data file; how we read it (channel order, units, how it is applied) is marked separately.
+
+| # | Fact | Value | Label | Locator |
+|---|------|-------|-------|---------|
+| V1 | SP500 negative input matrix, unit 3163563 (active unit), 3x3 of FFPF `INPUT_MTX` | [[1.092624, -0.002239, 0.018843], [-0.029642, 1.137953, -0.048383], [0.112119, -0.053149, 0.985528]] | official | `D:\Fujifilm\Frontier\Param\SCAN\Luke3163563\3163563_NEGA_BUNKO.BIN` = `D:\Fujifilm\StgLayer\Config\ImgSys\Profile\Profiles\Input\Nega\NegaInput_RD3.prf` |
+| V2 | Units 3160040, 3163030 matrices | see JSON | official | `D:\Fujifilm\Frontier\Param\SCAN\Luke<serial>\<serial>_NEGA_BUNKO.BIN` |
+| V3 | Mean of the 3 units | [[1.085957, 0.005237, 0.016772], [-0.032557, 1.120993, -0.033285], [0.115278, -0.029318, 0.957423]] | estimate (our averaging) | V1 + V2 |
+| V4 | Generic (non-SP500) negative matrix | see JSON | official | `...\Profiles\Input\Nega\NegaInput.prf` (MODL=None) |
+| V5 | Post-matrix gains | 1135/1024, 1078/1024, 914/1024 | official | `INPUT_1DLUT_2` a1, same in V1/V2/V4 files |
+| V6 | Matrix/gain channel order | R, G, B | **estimate (assumption, user decision 2026-11-27)** | not stated in the file |
+| V7 | Application `d' = diag(gains) M d` on base-removed instrument density | | estimate | stage order `INPUT_MTX` → `INPUT_1DLUT_2` from `IceScript.ini` |
+| V8 | Key step width, negative: C/M/Y = 8 codes, D = 15 codes per click | 8 / 15 | official | Condition Setup manual pp3us-b1062e §4.3.5; `D:\Fujifilm\Frontier\Param\imgp\corrch-sys.dat` |
+| V9 | 1 density click = 1/3 stop ≈ 0.10 D | 0.10 D | estimate placeholder (user statement 2026-11-27) | not printed |
+| V10 | Density per 12-bit code | 0.10 / 15 ≈ 0.0067 D | estimate placeholder (derived from V8, V9) | |
+| V11 | One C/M/Y click | ≈ 0.05 D (8 × 0.0067 = 0.053) | estimate placeholder | not printed |
+| V12 | `FS3D_PD2Srgb` output LUT: 33³ grid, nodes 0..1020 step 32 (10-bit PD), uint8 sRGB out; neutral 0/22/49/86/121/159/199/235/255 | | official | `D:\Fujifilm\StgLayer\Config\ImgSys\Profile\Profiles\Output\FS3D_PD2Srgb.prf`; float twin `D:\Fujifilm\CompositeSS\Data\Dpen2Srgb.3dp` |
+| V13 | PD input for V12 obtained by inverting the LUT's own neutral axis per channel | | estimate placeholder | our choice; the simulation has no PD signal |
+
+Use in the simulation:
+
+* `scanner.frontier.input_matrix`: `auto` (default) = V1 for `frontier_sp500`, none for `frontier_sp3000` (no SP3000 data); also `sp500_mean_3units` (V3), `fuji_generic_nega` (V4), `none` (previous behaviour, spectral capture crosstalk only). The `INSTRUMENT_DENSITY` tap, the stock reference and the roll setup are all in the matrixed space.
+* The gradation divides by the stock's own gamma measured in the same space, so the V5 gains cancel in the rendered output; only the matrix's off-diagonal terms change the colours. The gains still show in the `INSTRUMENT_DENSITY` tap.
+* `scanner.frontier.output_lut = "fs3d_pd2srgb"` (off by default, sRGB output only) applies V12 via V13 after the normal sRGB encoding.
+* `frontier_vm.key_clicks_to_offsets(c, m, y, d)` turns Frontier key clicks into `density_offset` / `brightness_offset` using V9–V11 (sign convention: C+ more cyan, D+ darker; estimate).
+* The `community_spd` LED capture preset is not changed.
+* The `frontier_sp500_portra_gray_ramp16` regression baseline was regenerated because the SP500 default now includes V1 (max change 1.5e-3).
+
 ## Unknowns → lab tickets
 
 | Unknown | Ticket |

@@ -92,6 +92,19 @@ class FrontierSharpness(Enum):
     high = "high"
 
 
+class FrontierInputMatrices(Enum):
+    auto = "auto"
+    sp500_unit_3163563 = "sp500_unit_3163563"
+    sp500_mean_3units = "sp500_mean_3units"
+    fuji_generic_nega = "fuji_generic_nega"
+    none = "none"
+
+
+class FrontierOutputLuts(Enum):
+    off = "off"
+    fs3d_pd2srgb = "fs3d_pd2srgb"
+
+
 class FrontierOutputSpaces(Enum):
     sRGB = "sRGB"
     AdobeRGB = "AdobeRGB"

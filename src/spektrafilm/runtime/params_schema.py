@@ -93,6 +93,14 @@ class FrontierParams:
     sharpness: Literal["off", "low", "std", "high"] = "off"
     hyper_tone: float = 0.0
     output_space: Literal["sRGB", "AdobeRGB"] = "sRGB"
+    # Negative input matrix + post-matrix gains decoded from the SP500 VM
+    # (spektrafilm.model.frontier_vm). "auto": SP500 factory matrix of unit
+    # 3163563 for frontier_sp500, none for frontier_sp3000. "none" is the
+    # previous behaviour (no input matrix, only the spectral capture crosstalk).
+    input_matrix: Literal["auto", "sp500_unit_3163563", "sp500_mean_3units",
+                          "fuji_generic_nega", "none"] = "auto"
+    # Optional FS3D_PD2Srgb 33^3 output LUT (sRGB output only); off by default.
+    output_lut: Literal["off", "fs3d_pd2srgb"] = "off"
     seed: int | None = None
 
 
