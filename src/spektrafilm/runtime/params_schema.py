@@ -107,6 +107,17 @@ class FrontierParams:
     stdtone: bool = False
     color3d: bool = False
     chroma: float = 0.0  # s in [-9, 9]; 0 is identity. [CODE] FUN_10007fe4
+    # Domain of the 10-bit preference block (STDTONE / CHROMA / COLOR3D).
+    # "cmy" inverts codes (1023 − x) into that block and back; the
+    # FS3D_PD2Srgb LUT stays in RGB polarity. Default "cmy" is an
+    # [ESTIMATE] (user decision 2026-11-28); it conflicts with [CODE]
+    # 10-bit polarity (HYPER_TONE / MONOTONE). Look stages themselves
+    # stay off by default. Must match frontier_look.DEFAULT_LOOK_DOMAIN.
+    look_domain: Literal["rgb", "cmy"] = "cmy"
+    # Blend of STDTONE set A toward identity, used only when stdtone is on.
+    # [ESTIMATE] placeholder (tuned on T1101248 / PS522328, not a Fujifilm
+    # value). Must match frontier_look.DEFAULT_STDTONE_STRENGTH.
+    stdtone_strength: float = 0.25
     # Optional DCMY C/M/Y key units, applied before contrast as 12-bit offsets
     # scaled by 10000/4296 and sign-negated for negatives. (0,0,0) is a no-op.
     dcmy_keys: tuple[float, float, float] = (0.0, 0.0, 0.0)

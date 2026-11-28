@@ -165,7 +165,9 @@ class SimulationPipeline:
                     frontier_stdtone=None,
                     frontier_color3d=None,
                     frontier_chroma=None,
-                    frontier_dcmy_keys=None,):
+                    frontier_dcmy_keys=None,
+                    frontier_look_domain=None,
+                    frontier_stdtone_strength=None,):
         # Frontier render settings are read live by FrontierScanningStage, so
         # changing them never rebuilds the capture LUT.
         if frontier_density_offset is not None:
@@ -182,6 +184,10 @@ class SimulationPipeline:
             self.scanner.frontier.chroma = float(frontier_chroma)
         if frontier_dcmy_keys is not None:
             self.scanner.frontier.dcmy_keys = tuple(frontier_dcmy_keys)
+        if frontier_look_domain is not None:
+            self.scanner.frontier.look_domain = frontier_look_domain
+        if frontier_stdtone_strength is not None:
+            self.scanner.frontier.stdtone_strength = float(frontier_stdtone_strength)
         invalidates_print_balance_reference = False
         if exposure_compensation_ev is not None:
             self.camera.exposure_compensation_ev = exposure_compensation_ev

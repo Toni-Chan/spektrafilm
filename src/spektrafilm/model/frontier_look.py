@@ -22,6 +22,14 @@ Sources (see docs/frontier/evidence.md):
   the input matrix.
 * Whether higher PD codes mean a lighter print follows the FS3D_PD2Srgb
   neutral axis (higher node → higher sRGB) and is otherwise [ESTIMATE].
+* ``look_domain='cmy'`` inverts 10-bit codes (1023 − x) around STDTONE /
+  CHROMA / COLOR3D and inverts back before the FS3D_PD2Srgb LUT, which
+  stays in RGB polarity (table: (0,0,0) is black, axis 0 is the red
+  primary). This is an [ESTIMATE] (user decision 2026-11-28). It conflicts
+  with [CODE] polarity on the same 10-bit bus (HYPER_TONE L=0 is shadows;
+  MONOTONE is Rec.601 on these codes). See docs/frontier/evidence.md V23.
+* ``stdtone_strength`` in [0, 1] blends the STDTONE table toward identity.
+  The default is an [ESTIMATE], tuned on two frames, not a Fujifilm value.
 """
 from __future__ import annotations
 
@@ -41,6 +49,17 @@ COLOR3D_AXIS_STRIDE = 0x44
 COLOR3D_DATA_OFFSET = 0xCC  # 3 * 0x44
 STDTONE_N = 1024
 COLOR3D_N = 32
+# 10-bit code used for the CMY invert (1023 − x). The H5 diagnosis used
+# this, not 1020 (the last FS3D node).
+PD_CODE_MAX = 1023.0
+LOOK_DOMAINS = ("rgb", "cmy")
+# Default when the preference stages are on. [ESTIMATE] (user decision
+# 2026-11-28); see evidence.md V23.
+DEFAULT_LOOK_DOMAIN = "cmy"
+# Blend of STDTONE set A toward identity. [ESTIMATE] placeholder, tuned on
+# T1101248 and PS522328 (L* p10 ≈ 5, residual S-curve; the 6–12 window is
+# only met near strength 0 once COLOR3D is also on). Not a Fujifilm value.
+DEFAULT_STDTONE_STRENGTH = 0.25
 
 
 class ColorDataNotFoundError(FileNotFoundError):
@@ -112,10 +131,24 @@ def _load_color3d_a(resolved: str) -> tuple[np.ndarray, np.ndarray]:
     return nodes[0], table.astype(np.float64)
 
 
-def apply_stdtone(pd: np.ndarray, table: np.ndarray | None = None) -> np.ndarray:
-    """Per-channel 1D LUT on 10-bit PD codes, linearly interpolated. [CODE] table values."""
+def apply_stdtone(pd: np.ndarray, table: np.ndarray | None = None,
+                  strength: float = 1.0) -> np.ndarray:
+    """Per-channel 1D LUT on 10-bit PD codes, linearly interpolated. [CODE] table values.
+
+    ``strength`` in [0, 1] blends the table toward the identity
+    ``table[i] = i``. 1 is the official set A curve; 0 is a no-op.
+    Callers that want the softened default pass ``DEFAULT_STDTONE_STRENGTH``.
+    """
+    strength = float(strength)
+    if strength < 0.0 or strength > 1.0:
+        raise ValueError(f"stdtone_strength must be in [0, 1], got {strength}")
     if table is None:
         table = load_stdtone_a()
+    if strength == 0.0:
+        return np.clip(np.asarray(pd, dtype=np.float64), 0.0, STDTONE_N - 1)
+    if strength != 1.0:
+        identity = np.arange(STDTONE_N, dtype=np.float64)
+        table = (1.0 - strength) * identity + strength * np.asarray(table, dtype=np.float64)
     x = np.clip(np.asarray(pd, dtype=np.float64), 0.0, STDTONE_N - 1)
     i0 = np.floor(x).astype(np.intp)
     i1 = np.minimum(i0 + 1, STDTONE_N - 1)
@@ -157,13 +190,27 @@ def apply_chroma(pd: np.ndarray, s: float) -> np.ndarray:
 
 
 def apply_preference_look(pd: np.ndarray, *, stdtone: bool = False, chroma: float = 0.0,
-                          color3d: bool = False) -> np.ndarray:
-    """Apply enabled preference stages in IceScript.ini order ([ESTIMATE] of run-time order)."""
+                          color3d: bool = False, look_domain: str = DEFAULT_LOOK_DOMAIN,
+                          stdtone_strength: float = DEFAULT_STDTONE_STRENGTH) -> np.ndarray:
+    """Apply enabled preference stages in IceScript.ini order ([ESTIMATE] of run-time order).
+
+    ``look_domain='cmy'`` inverts 10-bit codes (``1023 − x``) around this
+    block and inverts them back on the way out. The FS3D_PD2Srgb LUT is
+    *not* included in the invert (it is structurally RGB: (0,0,0) is black).
+    That domain choice is an [ESTIMATE]; see the module docstring and
+    docs/frontier/evidence.md V23.
+    """
+    if look_domain not in LOOK_DOMAINS:
+        raise ValueError(f"look_domain must be one of {LOOK_DOMAINS}, got {look_domain!r}")
     out = np.asarray(pd, dtype=np.float64)
+    if look_domain == "cmy":
+        out = PD_CODE_MAX - out
     if stdtone:
-        out = apply_stdtone(out)
+        out = apply_stdtone(out, strength=stdtone_strength)
     if chroma != 0.0:
         out = apply_chroma(out, chroma)
     if color3d:
         out = apply_color3d(out)
+    if look_domain == "cmy":
+        out = PD_CODE_MAX - out
     return out

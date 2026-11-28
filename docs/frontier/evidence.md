@@ -82,6 +82,8 @@ Decoded offline (read-only) from the user's Frontier DIC II v2.0-0E-350 VM disk 
 | V20 | 12-bit / PD code polarity: higher code = brighter print, same way as the FS3D_PD2Srgb neutral axis | | estimate placeholder | used to add V17 onto instrument density before contrast |
 | V21 | RGB channel order of STDTONE / COLOR3D / DCMY C,M,Y → R,G,B | | estimate (same assumption as V6) | not stated in the file |
 | V22 | ColorData.dat tables are Fujifilm data and are **not shipped** in this repository | | | set `SPEKTRAFILM_COLORDATA`, or place the file at `data/scanners/frontier_vm/ColorData.dat` (gitignored) |
+| V23 | Preference-look domain: invert 10-bit codes (`1023 − x`) into STDTONE / CHROMA / COLOR3D and invert back; FS3D_PD2Srgb stays RGB (table (0,0,0) is black, axis 0 is the red primary) | `look_domain='cmy'` (default of the option; look stages stay off until enabled) | **estimate (user decision 2026-11-28)**. Conflicts with [CODE] polarity on the same 10-bit bus: HYPER_TONE treats L=0 as shadows and MONOTONE is Rec.601 `(0.30, 0.59, 0.11)` on these codes. Chosen because invert-in/out restored rose and skin hue vs two camera JPEGs (T1101248, PS522328) without changing the S-curve contrast much. | diagnosis in `/workspace/frontier-compare/REPORT_red.md` (not in this repo) |
+| V24 | STDTONE blend toward identity | `stdtone_strength=0.25` (default) | **estimate placeholder** (tuned on T1101248 / PS522328, 2026-11-28, not a Fujifilm value). Full official curve (1.0) crushes L* p10 to ~0–1.5; 0.25 leaves a residual S-curve with p10 ≈ 5 on those frames (the 6–12 window is only met near strength 0 once COLOR3D is also on). | same comparison |
 
 Use in the simulation:
 
@@ -90,6 +92,8 @@ Use in the simulation:
 * `scanner.frontier.output_lut = "fs3d_pd2srgb"` (off by default, sRGB output only) applies V12 via V13 after the normal sRGB encoding.
 * `frontier_vm.key_clicks_to_offsets(c, m, y, d)` turns Frontier key clicks into `density_offset` / `brightness_offset` using V9–V11 (sign convention: C+ more cyan, D+ darker; estimate). This path is unchanged.
 * `scanner.frontier.stdtone` / `color3d` (off by default) apply V14 STDTONE set A and COLOR3D set A in the 10-bit PD domain after Hyper Tone and before the PD→sRGB LUT, using the same V13 mapping into PD as the output LUT. Requires ColorData.dat (V22). Stage order is V15 (estimate).
+* `scanner.frontier.look_domain` (default `cmy`, V23) wraps the preference block only; the output LUT is not inverted. `rgb` is the polarity that matches V20 / HYPER_TONE / MONOTONE.
+* `scanner.frontier.stdtone_strength` (default 0.25, V24) blends STDTONE toward identity when `stdtone` is on.
 * `scanner.frontier.chroma` (default 0) applies V16. `s = 0` is a no-op.
 * `scanner.frontier.dcmy_keys` (default (0,0,0)) applies V17–V18 before contrast. `frontier_vm.key_clicks_to_dcmy_keys` uses V19 (estimate). Density-per-code and polarity are V10 and V20 (estimates). The existing `density_offset` path is not replaced.
 * The `community_spd` LED capture preset is not changed.

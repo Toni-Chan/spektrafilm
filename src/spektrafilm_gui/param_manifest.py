@@ -48,6 +48,7 @@ from spektrafilm_gui.options import (
     FrontierOutputSpaces,
     FrontierInputMatrices,
     FrontierOutputLuts,
+    FrontierLookDomains,
 )
 
 
@@ -654,6 +655,18 @@ FRONTIER_MANIFEST = GroupManifest(
         ParamSpec(f"{_FR}.chroma", tier="basic", min=-9, max=9, step=1, decimals=0,
                   tooltip="Optional CHROMA saturation s in [-9, 9] on 10-bit PD codes: out = mean + (1+0.06s)(in-mean); "
                           "s = -9 fully desaturates. [CODE] FdiaPreference.dll FUN_10007fe4 @ 0x10007fe4. 0 = off."),
+        ParamSpec(f"{_FR}.look_domain", tier="basic", enum=FrontierLookDomains,
+                  tooltip="Domain of the 10-bit STDTONE / CHROMA / COLOR3D block. cmy (default when those "
+                          "stages are used) inverts 10-bit codes (1023 − x) into the block and back; the "
+                          "FS3D_PD2Srgb LUT stays in RGB polarity ((0,0,0) is black). [ESTIMATE] (user "
+                          "decision 2026-11-28); conflicts with [CODE] 10-bit polarity (HYPER_TONE L=0 is "
+                          "shadows, MONOTONE is Rec.601). Look stages themselves stay off by default. "
+                          "See docs/frontier/evidence.md V23."),
+        ParamSpec(f"{_FR}.stdtone_strength", tier="basic", min=0, max=1, step=0.05, decimals=2,
+                  tooltip="Blend STDTONE set A toward identity, used only when STDTONE is on. 1 = official "
+                          "S-curve, 0 = no-op. Default 0.25 is an [ESTIMATE] placeholder, tuned on two "
+                          "frames so L* p10 opens toward ~5 (a residual S-curve); not a Fujifilm value. "
+                          "See docs/frontier/evidence.md V24."),
         ParamSpec(f"{_FR}.dcmy_keys", tier="basic", step=1, decimals=1,
                   tooltip="Optional DCMY C, M, Y key units, applied before contrast as 12-bit offsets of "
                           "±key·10000/4296 codes (sign negated for negatives). [CODE] FdiaSetup.dll FUN_1000251c / "

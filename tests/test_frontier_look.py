@@ -214,3 +214,87 @@ def test_look_requires_srgb():
 def test_ramp_stays_monotonic_with_dcmy_zero():
     ramp = simulate(_ramp(), _p(dcmy_keys=(0.0, 0.0, 0.0)), digest_params_first=False)
     assert np.all(np.diff(ramp[0].mean(axis=1)) > 0)
+
+
+# ---------------------------------------------------------------- look_domain / stdtone_strength
+
+@pytest.mark.unit
+def test_stdtone_strength_blend_and_range():
+    t = np.vstack([np.arange(1024), np.arange(1024)[::-1], np.full(1024, 512)])
+    pd = np.array([[100.0, 100.0, 100.0], [800.0, 800.0, 800.0]])
+    # strength 1 is the official/table values; 0 is identity; 0.5 is the midpoint
+    np.testing.assert_allclose(fl.apply_stdtone(pd, t, strength=1.0), [[100, 923, 512], [800, 223, 512]])
+    np.testing.assert_allclose(fl.apply_stdtone(pd, t, strength=0.0), pd)
+    mid = fl.apply_stdtone(pd, t, strength=0.5)
+    np.testing.assert_allclose(mid, 0.5 * pd + 0.5 * fl.apply_stdtone(pd, t, strength=1.0))
+    with pytest.raises(ValueError):
+        fl.apply_stdtone(pd, t, strength=-0.1)
+    with pytest.raises(ValueError):
+        fl.apply_stdtone(pd, t, strength=1.1)
+
+
+@pytest.mark.unit
+def test_look_domain_identity_and_cmy_invert_matches_manual():
+    rng = np.random.default_rng(3)
+    pd = rng.uniform(0, 1023, (16, 3))
+    # no stages: both domains are a no-op (cmy inverts twice)
+    np.testing.assert_allclose(fl.apply_preference_look(pd, look_domain="rgb"), pd)
+    np.testing.assert_allclose(fl.apply_preference_look(pd, look_domain="cmy"), pd)
+    with pytest.raises(ValueError, match="look_domain"):
+        fl.apply_preference_look(pd, look_domain="yuv")
+    # chroma is polarity-symmetric (equal-weight mean), so rgb and cmy agree
+    np.testing.assert_allclose(
+        fl.apply_preference_look(pd, chroma=3, look_domain="rgb"),
+        fl.apply_preference_look(pd, chroma=3, look_domain="cmy"),
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.skipif(not COLORDATA_AVAILABLE, reason="ColorData.dat not present on this machine")
+def test_cmy_domain_is_invert_apply_invert(monkeypatch):
+    monkeypatch.setenv(fl.COLORDATA_ENV, str(COLORDATA))
+    rng = np.random.default_rng(4)
+    pd = rng.uniform(40, 980, (12, 3))
+    # [ESTIMATE] H5: 1023 − look(1023 − x) in the official (rgb, strength 1) polarity
+    got = fl.apply_preference_look(pd, stdtone=True, color3d=True, look_domain="cmy",
+                                   stdtone_strength=1.0)
+    inv = 1023.0 - pd
+    ref = 1023.0 - fl.apply_preference_look(inv, stdtone=True, color3d=True, look_domain="rgb",
+                                            stdtone_strength=1.0)
+    np.testing.assert_allclose(got, ref, atol=1e-9)
+    # and it actually differs from the rgb polarity on a chromatic input
+    rgb = fl.apply_preference_look(pd, stdtone=True, color3d=True, look_domain="rgb",
+                                   stdtone_strength=1.0)
+    assert np.max(np.abs(got - rgb)) > 1.0
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not COLORDATA_AVAILABLE, reason="ColorData.dat not present on this machine")
+def test_look_domain_and_strength_change_pipeline_output(monkeypatch):
+    monkeypatch.setenv(fl.COLORDATA_ENV, str(COLORDATA))
+    # "old" path: rgb domain, full official STDTONE
+    old = simulate(_colour_patches(), _p(stdtone=True, color3d=True, output_lut="fs3d_pd2srgb",
+                                         look_domain="rgb", stdtone_strength=1.0),
+                   digest_params_first=False)
+    cmy_full = simulate(_colour_patches(), _p(stdtone=True, color3d=True, output_lut="fs3d_pd2srgb",
+                                              look_domain="cmy", stdtone_strength=1.0),
+                        digest_params_first=False)
+    cmy_soft = simulate(_colour_patches(), _p(stdtone=True, color3d=True, output_lut="fs3d_pd2srgb",
+                                              look_domain="cmy", stdtone_strength=0.25),
+                        digest_params_first=False)
+    # default look_domain/strength when stages are enabled (cmy, 0.25)
+    defaulted = simulate(_colour_patches(), _p(stdtone=True, color3d=True, output_lut="fs3d_pd2srgb"),
+                         digest_params_first=False)
+    assert old.min() >= 0 and old.max() <= 1
+    assert np.max(np.abs(cmy_full - old)) > 1e-3
+    assert np.max(np.abs(cmy_soft - cmy_full)) > 1e-3
+    np.testing.assert_allclose(defaulted, cmy_soft, atol=1e-12)
+    # strength 0 is STDTONE off (COLOR3D still runs)
+    no_tone = simulate(_colour_patches(), _p(stdtone=False, color3d=True, output_lut="fs3d_pd2srgb",
+                                             look_domain="cmy"),
+                       digest_params_first=False)
+    zero = simulate(_colour_patches(), _p(stdtone=True, color3d=True, output_lut="fs3d_pd2srgb",
+                                          look_domain="cmy", stdtone_strength=0.0),
+                    digest_params_first=False)
+    np.testing.assert_allclose(zero, no_tone, atol=2e-6)
+

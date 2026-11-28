@@ -50,18 +50,21 @@ def _pd_from_unit(unit: np.ndarray, encoding: str) -> np.ndarray:
     raise ValueError(f"unknown encoding {encoding!r}")
 
 
-def build_lut(size: int, encoding: str, chroma: float = 0.0) -> np.ndarray:
+def build_lut(size: int, encoding: str, chroma: float = 0.0,
+              look_domain: str = "cmy", stdtone_strength: float = 0.25) -> np.ndarray:
     from spektrafilm.model.frontier_look import apply_preference_look
     from spektrafilm.model.frontier_vm import apply_fs3d_pd2srgb
 
     u = np.linspace(0.0, 1.0, size)
     grid = np.stack(np.meshgrid(u, u, u, indexing="ij"), axis=-1)  # (S,S,S,3) r,g,b
     pd = _pd_from_unit(grid, encoding)
-    pd = apply_preference_look(pd, stdtone=True, chroma=chroma, color3d=True)
+    pd = apply_preference_look(pd, stdtone=True, chroma=chroma, color3d=True,
+                               look_domain=look_domain, stdtone_strength=stdtone_strength)
     return apply_fs3d_pd2srgb(pd)
 
 
-def write_cube(path: Path, table: np.ndarray, encoding: str, chroma: float) -> None:
+def write_cube(path: Path, table: np.ndarray, encoding: str, chroma: float,
+               look_domain: str = "cmy", stdtone_strength: float = 0.25) -> None:
     size = table.shape[0]
     if encoding == "pd10":
         enc_comment = (
@@ -80,6 +83,9 @@ def write_cube(path: Path, table: np.ndarray, encoding: str, chroma: float) -> N
         "# Stages: STDTONE set A (ColorData.dat 0x404) -> CHROMA"
         + (f" s={chroma}" if chroma else " (off)")
         + " -> COLOR3D set A (0xdc04) -> FS3D_PD2Srgb.",
+        f"# look_domain={look_domain} ([ESTIMATE] if cmy: invert 1023-x into the preference "
+        "block only; output LUT stays RGB).",
+        f"# stdtone_strength={stdtone_strength} ([ESTIMATE] blend toward identity).",
         "# [CODE] FdiaPreference.dll CNegaPreference::GetProfile @ 0x1000ba78;",
         "#        FUN_10007fe4 (CHROMA); FS3D_PD2Srgb official LUT.",
         "# Stage order is [ESTIMATE] from IceScript.ini. RGB order is an assumption.",
@@ -191,6 +197,8 @@ def main(argv=None) -> int:
     ap.add_argument("--encoding", choices=("pd10", "cineon"), default="pd10")
     ap.add_argument("--size", type=int, default=33, help="LUT_3D_SIZE (default 33, matches FS3D nodes)")
     ap.add_argument("--chroma", type=float, default=0.0)
+    ap.add_argument("--look-domain", choices=("rgb", "cmy"), default="cmy")
+    ap.add_argument("--stdtone-strength", type=float, default=0.25)
     ap.add_argument("--colordata", type=Path, default=None, help="Path to ColorData.dat")
     ap.add_argument("--out-dir", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--render-sample", action="store_true", help="Also render a before/after PNG")
@@ -203,10 +211,12 @@ def main(argv=None) -> int:
 
     out_dir = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
-    table = build_lut(args.size, args.encoding, args.chroma)
+    table = build_lut(args.size, args.encoding, args.chroma,
+                     look_domain=args.look_domain, stdtone_strength=args.stdtone_strength)
     name = f"frontier_look_stdtone_color3d_pd2srgb_{args.encoding}_{args.size}.cube"
     dest = out_dir / name
-    write_cube(dest, table, args.encoding, args.chroma)
+    write_cube(dest, table, args.encoding, args.chroma,
+               look_domain=args.look_domain, stdtone_strength=args.stdtone_strength)
     print(f"wrote {dest}  ({dest.stat().st_size} bytes, size={args.size}, encoding={args.encoding})")
 
     if args.render_sample:

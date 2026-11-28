@@ -105,6 +105,11 @@ class FrontierOutputLuts(Enum):
     fs3d_pd2srgb = "fs3d_pd2srgb"
 
 
+class FrontierLookDomains(Enum):
+    rgb = "rgb"
+    cmy = "cmy"
+
+
 class FrontierOutputSpaces(Enum):
     sRGB = "sRGB"
     AdobeRGB = "AdobeRGB"
