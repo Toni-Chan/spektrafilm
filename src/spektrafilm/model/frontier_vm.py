@@ -12,6 +12,9 @@ Contents:
   order R, G, B is an assumption (user decision), not stated in the file.
 * Key-step scale constants (Condition Setup manual 4.3.5, corrch-sys.dat;
   density per click from a user statement).
+* DCMY key-unit to 12-bit code scale 10000/4296 and negative sign, from
+  FdiaSetup.dll ([CODE] FUN_1000251c / FUN_10004444 / FUN_100048f0).
+  Click-to-key-unit mapping is an estimate placeholder.
 * The ``FS3D_PD2Srgb`` 33^3 output LUT (PD print codes -> sRGB).
 """
 from __future__ import annotations
@@ -103,6 +106,13 @@ def apply_input_matrix(d: np.ndarray, im: InputMatrix | None) -> np.ndarray:
 
 # ---------------------------------------------------------------- key steps
 
+# [CODE] FdiaSetup.dll FUN_10004444: K = 4296 for Scnrng (negative); FUN_1000251c:
+# a0 = v * 10000 / K (integer division in the original). FUN_100048f0 negates v
+# for Scnrng and Scnrbw.
+DCMY_K_SCNRNG = 4296
+DCMY_SCALE_NUMERATOR = 10000
+
+
 @dataclass(frozen=True)
 class KeySteps:
     codes_per_density_click: int
@@ -110,6 +120,7 @@ class KeySteps:
     density_click_d: float    # estimate placeholder (user statement)
     density_per_code_d: float  # estimate placeholder (derived)
     cmy_click_d: float        # estimate placeholder
+    codes_per_key_unit: float  # [CODE] 10000/4296 for negative
 
 
 @lru_cache(maxsize=1)
@@ -117,7 +128,7 @@ def key_steps() -> KeySteps:
     k = load_vm_data()["key_steps"]
     return KeySteps(int(k["codes_per_density_click"]["value"]), int(k["codes_per_cmy_click"]["value"]),
                     float(k["density_click_D"]["value"]), float(k["density_per_code_D"]["value"]),
-                    float(k["cmy_click_D"]["value"]))
+                    float(k["cmy_click_D"]["value"]), float(k["codes_per_key_unit"]["value"]))
 
 
 def key_clicks_to_offsets(c: float = 0, m: float = 0, y: float = 0, d: float = 0) -> tuple[tuple[float, float, float], float]:
@@ -134,6 +145,55 @@ def key_clicks_to_offsets(c: float = 0, m: float = 0, y: float = 0, d: float = 0
     ks = key_steps()
     off = (c * ks.cmy_click_d, m * ks.cmy_click_d, y * ks.cmy_click_d)
     return off, -d / 3.0
+
+
+def key_clicks_to_dcmy_keys(c: float = 0, m: float = 0, y: float = 0) -> tuple[float, float, float]:
+    """Frontier C/M/Y key clicks -> DCMY key units.
+
+    [ESTIMATE] placeholder: assumes the official key-step widths (8 for C/M/Y)
+    are the tag values that ``SetFdiaDcmyCorr`` passes through unchanged
+    (ImgSysMgr.dll ``SetFdiaDcmyCorr`` @ 0x1003f810 has no scale). The click
+    to key-unit mapping was not confirmed in the UI layer.
+    """
+    w = key_steps().codes_per_cmy_click
+    return (c * w, m * w, y * w)
+
+
+def dcmy_keys_to_code_offset(c: float = 0, m: float = 0, y: float = 0, *, negative: bool = True) -> np.ndarray:
+    """DCMY key units -> 12-bit code offsets (R, G, B).
+
+    [CODE] FdiaSetup.dll FUN_1000251c: ``a0 = v * 10000 / K`` with
+    K = 4296 for Scnrng (FUN_10004444). FUN_100048f0 negates ``v`` for
+    negatives (and monochrome negatives). Channel pairing C->R, M->G, Y->B
+    is the same assumption as the rest of the model ([ESTIMATE]).
+    """
+    ks = key_steps()
+    sign = -1.0 if negative else 1.0
+    return sign * np.array([c, m, y], dtype=np.float64) * ks.codes_per_key_unit
+
+
+def apply_dcmy_keys(density, keys, *, negative: bool = True, density_per_code: float | None = None):
+    """Apply DCMY key units as a density offset *before* contrast.
+
+    Converts the [CODE] 12-bit offsets with the estimated density-per-code
+    scale, assuming 12-bit codes increase with our instrument density
+    (high code = brighter scene / print, same polarity as the FS3D_PD2Srgb
+    neutral axis). That polarity is an [ESTIMATE] placeholder.
+
+    Default keys (0, 0, 0) are a no-op.
+    """
+    keys = np.asarray(keys, dtype=np.float64)
+    if keys.shape != (3,) or np.all(keys == 0):
+        if keys.shape != (3,):
+            raise ValueError(f"dcmy_keys must be a length-3 C,M,Y vector, got shape {keys.shape}")
+        return density
+    if density_per_code is None:
+        density_per_code = key_steps().density_per_code_d
+    delta = dcmy_keys_to_code_offset(*keys, negative=negative) * float(density_per_code)
+    out = np.asarray(density, dtype=np.float64) + delta
+    if hasattr(density, "base_removed"):
+        out = type(density)(out, base_removed=density.base_removed)
+    return out
 
 
 # ---------------------------------------------------------------- PD2Srgb LUT
@@ -167,6 +227,53 @@ def _trilinear(nodes: np.ndarray, table: np.ndarray, x: np.ndarray) -> np.ndarra
     return out
 
 
+def _lut_neutral(table: np.ndarray) -> np.ndarray:
+    n = table.shape[0]
+    return table[np.arange(n), np.arange(n), np.arange(n)]
+
+
+def srgb_encoded_to_pd(srgb_encoded: np.ndarray) -> np.ndarray:
+    """Encoded sRGB -> 10-bit PD codes by inverting the FS3D LUT's neutral axis.
+
+    [ESTIMATE] placeholder: the simulation has no Fujifilm PD signal. Grey
+    passes through the LUT nearly unchanged. Used for both the output LUT
+    and the optional STDTONE / COLOR3D / CHROMA stages, so they share one
+    mapping into the 10-bit code domain.
+    """
+    nodes, table = pd2srgb_lut()
+    neutral = _lut_neutral(table)
+    x = np.asarray(srgb_encoded, dtype=np.float64)
+    pd = np.empty_like(x)
+    n = len(nodes)
+    for ch in range(3):
+        v = np.maximum.accumulate(neutral[:, ch])
+        v = v + np.arange(n) * 1e-9  # strictly increasing for interp
+        pd[..., ch] = np.interp(x[..., ch], v, nodes)
+    return pd
+
+
+def pd_to_srgb_encoded_neutral(pd: np.ndarray) -> np.ndarray:
+    """10-bit PD -> encoded sRGB along the FS3D LUT's neutral axis only.
+
+    Used when preference-look stages are on but ``output_lut`` is off, so an
+    identity look leaves the image nearly unchanged. [ESTIMATE] of how to
+    leave the PD domain without the 3D print-gamut table.
+    """
+    nodes, table = pd2srgb_lut()
+    neutral = _lut_neutral(table)
+    x = np.asarray(pd, dtype=np.float64)
+    out = np.empty_like(x)
+    for ch in range(3):
+        out[..., ch] = np.interp(x[..., ch], nodes, neutral[:, ch])
+    return np.clip(out, 0.0, 1.0)
+
+
+def apply_fs3d_pd2srgb(pd: np.ndarray) -> np.ndarray:
+    """Trilinear FS3D_PD2Srgb: 10-bit PD codes -> encoded sRGB in [0, 1]."""
+    nodes, table = pd2srgb_lut()
+    return np.clip(_trilinear(nodes, table, np.asarray(pd, dtype=np.float64)), 0.0, 1.0)
+
+
 def apply_pd2srgb(srgb_encoded: np.ndarray) -> np.ndarray:
     """Optional Frontier output stage: encoded sRGB -> PD (estimate) -> FS3D_PD2Srgb -> sRGB.
 
@@ -175,12 +282,4 @@ def apply_pd2srgb(srgb_encoded: np.ndarray) -> np.ndarray:
     therefore passes through unchanged; chromatic colours take the Fuji
     print-gamut shaping encoded in the table.
     """
-    nodes, table = pd2srgb_lut()
-    neutral = table[np.arange(33), np.arange(33), np.arange(33)]  # (33, 3)
-    x = np.asarray(srgb_encoded, dtype=np.float64)
-    pd = np.empty_like(x)
-    for ch in range(3):
-        v = np.maximum.accumulate(neutral[:, ch])
-        v = v + np.arange(33) * 1e-9  # strictly increasing for interp
-        pd[..., ch] = np.interp(x[..., ch], v, nodes)
-    return np.clip(_trilinear(nodes, table, pd), 0.0, 1.0)
+    return apply_fs3d_pd2srgb(srgb_encoded_to_pd(srgb_encoded))

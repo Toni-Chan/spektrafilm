@@ -89,6 +89,7 @@ def test_key_steps():
     assert ks.density_click_d == pytest.approx(0.10)
     assert ks.density_per_code_d == pytest.approx(0.10 / 15)
     assert ks.cmy_click_d == pytest.approx(0.05)
+    assert ks.codes_per_key_unit == pytest.approx(10000 / 4296)
     off, stops = fv.key_clicks_to_offsets(c=2, m=-1, y=0, d=3)
     np.testing.assert_allclose(off, (0.10, -0.05, 0.0))
     assert stops == pytest.approx(-1.0)  # D+3 = one stop denser (darker)

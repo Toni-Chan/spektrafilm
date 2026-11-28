@@ -642,6 +642,23 @@ FRONTIER_MANIFEST = GroupManifest(
         ParamSpec(f"{_FR}.output_lut", enum=FrontierOutputLuts,
                   tooltip="Optional Fujifilm FS3D_PD2Srgb 33^3 output LUT (sRGB only). The PD input is derived by "
                           "inverting the LUT's neutral axis." + _EST),
+        ParamSpec(f"{_FR}.stdtone", tier="basic",
+                  tooltip="Optional STDTONE set A (3x1024 S-curve from ColorData.dat 0x404) in the 10-bit PD "
+                          "domain, after Hyper Tone and before the PD->sRGB LUT. Needs ColorData.dat "
+                          "(SPEKTRAFILM_COLORDATA). [CODE] FdiaPreference.dll CNegaPreference::GetProfile @ 0x1000ba78. "
+                          "Off by default."),
+        ParamSpec(f"{_FR}.color3d", tier="basic",
+                  tooltip="Optional COLOR3D set A (32^3 from ColorData.dat 0xdc04) in the 10-bit PD domain, "
+                          "after STDTONE/CHROMA and before the PD->sRGB LUT. Needs ColorData.dat. "
+                          "[CODE] same GetProfile. Stage order is [ESTIMATE] from IceScript.ini. Off by default."),
+        ParamSpec(f"{_FR}.chroma", tier="basic", min=-9, max=9, step=1, decimals=0,
+                  tooltip="Optional CHROMA saturation s in [-9, 9] on 10-bit PD codes: out = mean + (1+0.06s)(in-mean); "
+                          "s = -9 fully desaturates. [CODE] FdiaPreference.dll FUN_10007fe4 @ 0x10007fe4. 0 = off."),
+        ParamSpec(f"{_FR}.dcmy_keys", tier="basic", step=1, decimals=1,
+                  tooltip="Optional DCMY C, M, Y key units, applied before contrast as 12-bit offsets of "
+                          "±key·10000/4296 codes (sign negated for negatives). [CODE] FdiaSetup.dll FUN_1000251c / "
+                          "FUN_10004444 / FUN_100048f0. Click-to-key-unit and 12-bit polarity are estimate placeholders. "
+                          "(0,0,0) is off."),
     ),
 )
 

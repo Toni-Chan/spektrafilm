@@ -190,3 +190,9 @@ uv.lock
 
 # claude
 .claude
+
+# Fujifilm ColorData.dat and extracted preference tables (proprietary, not redistributed)
+src/spektrafilm/data/scanners/frontier_vm/ColorData.dat
+src/spektrafilm/data/scanners/frontier_vm/stdtone*.npy
+src/spektrafilm/data/scanners/frontier_vm/color3d*.npy
+

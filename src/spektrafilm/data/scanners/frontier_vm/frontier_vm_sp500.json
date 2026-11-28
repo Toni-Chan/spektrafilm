@@ -191,6 +191,15 @@
         "locator": "",
         "notes": "estimate placeholder; not printed"
       }
+    },
+    "codes_per_key_unit": {
+      "value": 2.3277467411545625,
+      "provenance": {
+        "label": "official",
+        "source": "FdiaSetup.dll (StgLayer Programs, 2006-01-31, IIPA V2_5_1_09) disassembly",
+        "locator": "FUN_1000251c: a0 = v * 10000 / K (integer division); FUN_10004444: K = 4296 for Scnrng (negative). 10000/4296 ≈ 2.3277467411545625 12-bit codes per key unit. FUN_100048f0 negates v for Scnrng and Scnrbw.",
+        "notes": "applied before CONTRAST as a per-channel 12-bit offset. Click-to-key-unit mapping is a separate estimate placeholder (see key_clicks_to_dcmy_keys)."
+      }
     }
   },
   "output_lut_fs3d_pd2srgb": {

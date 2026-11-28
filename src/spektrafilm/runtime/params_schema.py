@@ -101,6 +101,15 @@ class FrontierParams:
                           "fuji_generic_nega", "none"] = "auto"
     # Optional FS3D_PD2Srgb 33^3 output LUT (sRGB output only); off by default.
     output_lut: Literal["off", "fs3d_pd2srgb"] = "off"
+    # Optional preference-look stages in the 10-bit PD domain, after Hyper Tone
+    # and before the PD->sRGB LUT. Off by default (current output unchanged).
+    # Tables come from ColorData.dat (not shipped; see frontier_look).
+    stdtone: bool = False
+    color3d: bool = False
+    chroma: float = 0.0  # s in [-9, 9]; 0 is identity. [CODE] FUN_10007fe4
+    # Optional DCMY C/M/Y key units, applied before contrast as 12-bit offsets
+    # scaled by 10000/4296 and sign-negated for negatives. (0,0,0) is a no-op.
+    dcmy_keys: tuple[float, float, float] = (0.0, 0.0, 0.0)
     seed: int | None = None
 
 

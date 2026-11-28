@@ -73,13 +73,25 @@ Decoded offline (read-only) from the user's Frontier DIC II v2.0-0E-350 VM disk 
 | V11 | One C/M/Y click | ≈ 0.05 D (8 × 0.0067 = 0.053) | estimate placeholder | not printed |
 | V12 | `FS3D_PD2Srgb` output LUT: 33³ grid, nodes 0..1020 step 32 (10-bit PD), uint8 sRGB out; neutral 0/22/49/86/121/159/199/235/255 | | official | `D:\Fujifilm\StgLayer\Config\ImgSys\Profile\Profiles\Output\FS3D_PD2Srgb.prf`; float twin `D:\Fujifilm\CompositeSS\Data\Dpen2Srgb.3dp` |
 | V13 | PD input for V12 obtained by inverting the LUT's own neutral axis per channel | | estimate placeholder | our choice; the simulation has no PD signal |
+| V14 | ColorData.dat size, STDTONE set A 3×1024 u16 at byte 0x404, COLOR3D set A 32³ at 0xdc04 (nodes 0,32,…,960,991) | | official | `D:\Fujifilm\...\Preference\Common\ColorData.dat`; reader `CNegaPreference` @ FdiaPreference.dll 0x1000b1b8 / GetProfile 0x1000ba78 / FUN_10006588 |
+| V15 | STDTONE / COLOR3D / CHROMA are 10-bit (type 0x122) stages after Hyper Tone and before OUTPUT_3DLUT | | estimate placeholder (IceScript.ini section order; run-time IceScriptCore order not traced) | `IceScript.ini` |
+| V16 | CHROMA: `out = mean + (1+0.06s)(in-mean)`, s ∈ [-9,9], equal-weight RGB mean; s = -9 fully desaturates (all entries 1/3) | | official (disassembly) | FdiaPreference.dll `FUN_10007fe4` @ 0x10007fe4, constants 0x100121c0..e0 |
+| V17 | DCMY: `a0 = v·10000/K` 12-bit codes per key unit, K = 4296 for Scnrng (negative) | 10000/4296 ≈ 2.3277 | official (disassembly) | FdiaSetup.dll `FUN_1000251c`, `FUN_10004444` |
+| V18 | DCMY sign is negated for Scnrng and Scnrbw; applied before CONTRAST as `y = x + a0` | | official (disassembly) | FdiaSetup.dll `FUN_100048f0`, `FUN_1000251c`; stage order `FUN_10025a24` |
+| V19 | Click → DCMY key unit: one C/M/Y click = 8 key units (the official step width) | 8 | estimate placeholder | `SetFdiaDcmyCorr` @ ImgSysMgr.dll 0x1003f810 passes tags through unscaled; UI click → tag was not confirmed |
+| V20 | 12-bit / PD code polarity: higher code = brighter print, same way as the FS3D_PD2Srgb neutral axis | | estimate placeholder | used to add V17 onto instrument density before contrast |
+| V21 | RGB channel order of STDTONE / COLOR3D / DCMY C,M,Y → R,G,B | | estimate (same assumption as V6) | not stated in the file |
+| V22 | ColorData.dat tables are Fujifilm data and are **not shipped** in this repository | | | set `SPEKTRAFILM_COLORDATA`, or place the file at `data/scanners/frontier_vm/ColorData.dat` (gitignored) |
 
 Use in the simulation:
 
 * `scanner.frontier.input_matrix`: `auto` (default) = V1 for `frontier_sp500`, none for `frontier_sp3000` (no SP3000 data); also `sp500_mean_3units` (V3), `fuji_generic_nega` (V4), `none` (previous behaviour, spectral capture crosstalk only). The `INSTRUMENT_DENSITY` tap, the stock reference and the roll setup are all in the matrixed space.
 * The gradation divides by the stock's own gamma measured in the same space, so the V5 gains cancel in the rendered output; only the matrix's off-diagonal terms change the colours. The gains still show in the `INSTRUMENT_DENSITY` tap.
 * `scanner.frontier.output_lut = "fs3d_pd2srgb"` (off by default, sRGB output only) applies V12 via V13 after the normal sRGB encoding.
-* `frontier_vm.key_clicks_to_offsets(c, m, y, d)` turns Frontier key clicks into `density_offset` / `brightness_offset` using V9–V11 (sign convention: C+ more cyan, D+ darker; estimate).
+* `frontier_vm.key_clicks_to_offsets(c, m, y, d)` turns Frontier key clicks into `density_offset` / `brightness_offset` using V9–V11 (sign convention: C+ more cyan, D+ darker; estimate). This path is unchanged.
+* `scanner.frontier.stdtone` / `color3d` (off by default) apply V14 STDTONE set A and COLOR3D set A in the 10-bit PD domain after Hyper Tone and before the PD→sRGB LUT, using the same V13 mapping into PD as the output LUT. Requires ColorData.dat (V22). Stage order is V15 (estimate).
+* `scanner.frontier.chroma` (default 0) applies V16. `s = 0` is a no-op.
+* `scanner.frontier.dcmy_keys` (default (0,0,0)) applies V17–V18 before contrast. `frontier_vm.key_clicks_to_dcmy_keys` uses V19 (estimate). Density-per-code and polarity are V10 and V20 (estimates). The existing `density_offset` path is not replaced.
 * The `community_spd` LED capture preset is not changed.
 * The `frontier_sp500_portra_gray_ramp16` regression baseline was regenerated because the SP500 default now includes V1 (max change 1.5e-3).
 

@@ -234,6 +234,10 @@ class TestFrontierParams:
         assert fr.sharpness == 'off'
         assert fr.hyper_tone == 0.0
         assert fr.output_space == 'sRGB'
+        assert fr.stdtone is False
+        assert fr.color3d is False
+        assert fr.chroma == 0.0
+        assert tuple(fr.dcmy_keys) == (0.0, 0.0, 0.0)
         assert fr.seed is None
 
     def test_frontier_params_clone_deepcopy(self):
