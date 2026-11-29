@@ -238,7 +238,7 @@ class TestFrontierParams:
         assert fr.color3d is False
         assert fr.chroma == 0.0
         assert fr.look_domain == 'cmy'
-        assert fr.stdtone_strength == 0.25
+        assert fr.stdtone_strength == 0.75
         assert tuple(fr.dcmy_keys) == (0.0, 0.0, 0.0)
         assert fr.seed is None
         from spektrafilm.model.frontier_look import DEFAULT_LOOK_DOMAIN, DEFAULT_STDTONE_STRENGTH

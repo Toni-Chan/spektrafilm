@@ -51,7 +51,7 @@ def _pd_from_unit(unit: np.ndarray, encoding: str) -> np.ndarray:
 
 
 def build_lut(size: int, encoding: str, chroma: float = 0.0,
-              look_domain: str = "cmy", stdtone_strength: float = 0.25) -> np.ndarray:
+              look_domain: str = "cmy", stdtone_strength: float = 0.75) -> np.ndarray:
     from spektrafilm.model.frontier_look import apply_preference_look
     from spektrafilm.model.frontier_vm import apply_fs3d_pd2srgb
 
@@ -64,7 +64,7 @@ def build_lut(size: int, encoding: str, chroma: float = 0.0,
 
 
 def write_cube(path: Path, table: np.ndarray, encoding: str, chroma: float,
-               look_domain: str = "cmy", stdtone_strength: float = 0.25) -> None:
+               look_domain: str = "cmy", stdtone_strength: float = 0.75) -> None:
     size = table.shape[0]
     if encoding == "pd10":
         enc_comment = (
@@ -198,7 +198,7 @@ def main(argv=None) -> int:
     ap.add_argument("--size", type=int, default=33, help="LUT_3D_SIZE (default 33, matches FS3D nodes)")
     ap.add_argument("--chroma", type=float, default=0.0)
     ap.add_argument("--look-domain", choices=("rgb", "cmy"), default="cmy")
-    ap.add_argument("--stdtone-strength", type=float, default=0.25)
+    ap.add_argument("--stdtone-strength", type=float, default=0.75)
     ap.add_argument("--colordata", type=Path, default=None, help="Path to ColorData.dat")
     ap.add_argument("--out-dir", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--render-sample", action="store_true", help="Also render a before/after PNG")

@@ -56,10 +56,11 @@ LOOK_DOMAINS = ("rgb", "cmy")
 # Default when the preference stages are on. [ESTIMATE] (user decision
 # 2026-11-28); see evidence.md V23.
 DEFAULT_LOOK_DOMAIN = "cmy"
-# Blend of STDTONE set A toward identity. [ESTIMATE] placeholder, tuned on
-# T1101248 and PS522328 (L* p10 ≈ 5, residual S-curve; the 6–12 window is
-# only met near strength 0 once COLOR3D is also on). Not a Fujifilm value.
-DEFAULT_STDTONE_STRENGTH = 0.25
+# Blend of STDTONE set A toward identity. [ESTIMATE] placeholder, chosen
+# 2026-11-28 after an exposure-matched sweep on T1101248 and PS522328:
+# 0.75 best matches the contrasty T110 Sony JPEG at ~+0.83 stop; the PS
+# frame prefers a lower strength. Two frames only. Not a Fujifilm value.
+DEFAULT_STDTONE_STRENGTH = 0.75
 
 
 class ColorDataNotFoundError(FileNotFoundError):

@@ -664,9 +664,9 @@ FRONTIER_MANIFEST = GroupManifest(
                           "See docs/frontier/evidence.md V23."),
         ParamSpec(f"{_FR}.stdtone_strength", tier="basic", min=0, max=1, step=0.05, decimals=2,
                   tooltip="Blend STDTONE set A toward identity, used only when STDTONE is on. 1 = official "
-                          "S-curve, 0 = no-op. Default 0.25 is an [ESTIMATE] placeholder, tuned on two "
-                          "frames so L* p10 opens toward ~5 (a residual S-curve); not a Fujifilm value. "
-                          "See docs/frontier/evidence.md V24."),
+                          "S-curve, 0 = no-op. Default 0.75 is an [ESTIMATE] placeholder, chosen after an "
+                          "exposure-matched sweep on two frames (best on the T110 Sony JPEG at ~+0.83 stop; "
+                          "the PS frame prefers lower). Not a Fujifilm value. See docs/frontier/evidence.md V24."),
         ParamSpec(f"{_FR}.dcmy_keys", tier="basic", step=1, decimals=1,
                   tooltip="Optional DCMY C, M, Y key units, applied before contrast as 12-bit offsets of "
                           "±key·10000/4296 codes (sign negated for negatives). [CODE] FdiaSetup.dll FUN_1000251c / "

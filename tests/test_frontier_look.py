@@ -280,9 +280,9 @@ def test_look_domain_and_strength_change_pipeline_output(monkeypatch):
                                               look_domain="cmy", stdtone_strength=1.0),
                         digest_params_first=False)
     cmy_soft = simulate(_colour_patches(), _p(stdtone=True, color3d=True, output_lut="fs3d_pd2srgb",
-                                              look_domain="cmy", stdtone_strength=0.25),
+                                              look_domain="cmy", stdtone_strength=0.75),
                         digest_params_first=False)
-    # default look_domain/strength when stages are enabled (cmy, 0.25)
+    # default look_domain/strength when stages are enabled (cmy, 0.75)
     defaulted = simulate(_colour_patches(), _p(stdtone=True, color3d=True, output_lut="fs3d_pd2srgb"),
                          digest_params_first=False)
     assert old.min() >= 0 and old.max() <= 1

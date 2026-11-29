@@ -115,7 +115,7 @@ class FrontierScanningStage:
         self.color3d = bool(getattr(self._fr, "color3d", False))
         self.chroma = float(getattr(self._fr, "chroma", 0.0))
         self.look_domain = getattr(self._fr, "look_domain", "cmy")
-        self.stdtone_strength = float(getattr(self._fr, "stdtone_strength", 0.25))
+        self.stdtone_strength = float(getattr(self._fr, "stdtone_strength", 0.75))
         self.dcmy_keys = tuple(getattr(self._fr, "dcmy_keys", (0.0, 0.0, 0.0)))
         self._look_on = self.stdtone or self.color3d or self.chroma != 0.0
         if (self.output_lut == "fs3d_pd2srgb" or self._look_on) and self._fr.output_space != "sRGB":
@@ -219,7 +219,7 @@ class FrontierScanningStage:
         color3d = bool(getattr(self._fr, "color3d", False))
         chroma = float(getattr(self._fr, "chroma", 0.0))
         look_domain = getattr(self._fr, "look_domain", "cmy")
-        stdtone_strength = float(getattr(self._fr, "stdtone_strength", 0.25))
+        stdtone_strength = float(getattr(self._fr, "stdtone_strength", 0.75))
         look_on = stdtone or color3d or chroma != 0.0
         if self.output_lut == "fs3d_pd2srgb" or look_on:
             from spektrafilm.model.frontier_look import apply_preference_look

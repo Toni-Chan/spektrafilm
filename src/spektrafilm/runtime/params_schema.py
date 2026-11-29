@@ -115,9 +115,11 @@ class FrontierParams:
     # stay off by default. Must match frontier_look.DEFAULT_LOOK_DOMAIN.
     look_domain: Literal["rgb", "cmy"] = "cmy"
     # Blend of STDTONE set A toward identity, used only when stdtone is on.
-    # [ESTIMATE] placeholder (tuned on T1101248 / PS522328, not a Fujifilm
-    # value). Must match frontier_look.DEFAULT_STDTONE_STRENGTH.
-    stdtone_strength: float = 0.25
+    # [ESTIMATE] placeholder (user choice 2026-11-28 after an exposure-matched
+    # sweep on T1101248 / PS522328: 0.75 best on T110 at ~+0.83 stop; PS
+    # prefers lower. Two frames only, not a Fujifilm value). Must match
+    # frontier_look.DEFAULT_STDTONE_STRENGTH.
+    stdtone_strength: float = 0.75
     # Optional DCMY C/M/Y key units, applied before contrast as 12-bit offsets
     # scaled by 10000/4296 and sign-negated for negatives. (0,0,0) is a no-op.
     dcmy_keys: tuple[float, float, float] = (0.0, 0.0, 0.0)
