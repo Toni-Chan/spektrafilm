@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 from spektrafilm.profiles.io import Profile
 from spektrafilm.utils.gamut_compression import (
@@ -75,6 +76,90 @@ class EnlargerParams:
     preflash_m_filter_shift: float = 0.0
 
 
+FRONTIER_SCANNER_METHODS = ("default", "frontier_sp3000", "frontier_sp500")
+
+
+@dataclass
+class FrontierParams:
+    """Operator-facing settings of the simulated Fujifilm Frontier scanner.
+
+    Only used when ``ScannerParams.method`` is a Frontier method. The
+    defaults are neutral (no roll setup, no offsets, no sharpening).
+    """
+    roll_density_setup: Literal["off", "roll"] = "off"
+    density_offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    brightness_offset: float = 0.0
+    contrast: Literal["soft", "standard", "hard"] = "standard"
+    sharpness: Literal["off", "low", "std", "high"] = "off"
+    hyper_tone: float = 0.0
+    output_space: Literal["sRGB", "AdobeRGB"] = "sRGB"
+    # Negative input matrix + post-matrix gains decoded from the SP500 VM
+    # (spektrafilm.model.frontier_vm). "auto": SP500 factory matrix of unit
+    # 3163563 for frontier_sp500, none for frontier_sp3000. "none" is the
+    # previous behaviour (no input matrix, only the spectral capture crosstalk).
+    input_matrix: Literal["auto", "sp500_unit_3163563", "sp500_mean_3units",
+                          "fuji_generic_nega", "none"] = "auto"
+    # Optional FS3D_PD2Srgb 33^3 output LUT (sRGB output only); off by default.
+    output_lut: Literal["off", "fs3d_pd2srgb"] = "off"
+    # Optional preference-look stages in the 10-bit PD domain, after Hyper Tone
+    # and before the PD->sRGB LUT. Off by default (current output unchanged).
+    # Tables come from ColorData.dat (not shipped; see frontier_look).
+    stdtone: bool = False
+    color3d: bool = False
+    chroma: float = 0.0  # s in [-9, 9]; 0 is identity. [CODE] FUN_10007fe4
+    # Domain of the 10-bit preference block (STDTONE / CHROMA / COLOR3D).
+    # Default "rgb" follows the [DATA]/[CODE] increasing-lightness polarity
+    # after 12TO10 (user decision 2026-12-01). "cmy" inverts codes
+    # (1023 − x) into STDTONE / CHROMA / COLOR3D only and back; HYPER_TONE
+    # and the FS3D_PD2Srgb LUT stay in RGB polarity. "cmy" is an
+    # [ESTIMATE] / experimental look-match. Look stages themselves stay
+    # off by default. Must match frontier_look.DEFAULT_LOOK_DOMAIN.
+    look_domain: Literal["rgb", "cmy"] = "rgb"
+    # Tone Adjust / 覆い焼き (manualHypertone) 7-setting presets, applied
+    # as HYPER_TONE before STDTONE / CHROMA / COLOR3D. "standard" (0, 0)
+    # is a no-op. Off by default. The k=level/50 hop, NegaRef +0x7490
+    # source, and full-res buffer are [ESTIMATE]; see evidence.md V25.
+    tone_adjust: Literal["standard", "all_hard", "all_soft",
+                         "highlight_hard", "highlight_soft",
+                         "shadow_hard", "shadow_soft"] = "standard"
+    # Blend of STDTONE set A toward identity, used only when stdtone is on.
+    # [ESTIMATE] placeholder (user choice 2026-11-28 after an exposure-matched
+    # sweep on T1101248 / PS522328: 0.75 best on T110 at ~+0.83 stop; PS
+    # prefers lower. Two frames only, not a Fujifilm value). Must match
+    # frontier_look.DEFAULT_STDTONE_STRENGTH.
+    stdtone_strength: float = 0.75
+    # Optional DCMY C/M/Y key units, applied before contrast as 12-bit offsets
+    # scaled by 10000/4296 (~0.00455 D at 1/512 D/code) and sign-negated for
+    # negatives. (0,0,0) is a no-op.
+    dcmy_keys: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    # Optional Frontier ``DENSITY`` auto-exposure (the scanner's per-frame
+    # exposure stage, not ``camera.auto_exposure``): shifts all channels so the
+    # frame's (R+G+B)/3 luma mean lands at 512 - 38 = 474 on the 12-bit bus
+    # (1/512 D/code), before DCMY / contrast, then RANGE_ADJ (x 0.875 about
+    # 512) and 12TO10 = clamp [0, 1023]. Off by default (output
+    # unchanged). ``ae_correction`` is the prototype-model C in [-100, 100];
+    # 0 = mean-centering only (no NegaAeParam.dat model). See evidence.md V26.
+    auto_exposure: bool = False
+    ae_correction: float = 0.0
+    # Tier 2 Frontier auto-setup (all opt-in, off by default; see evidence.md
+    # V28-V30). They read Fujifilm parameter files that are not shipped:
+    # NegaRefParam.dat (SPEKTRAFILM_NEGAREFPARAM), NegaAwbParam.dat
+    # (SPEKTRAFILM_NEGAAWBPARAM), NegaAeParam.dat (SPEKTRAFILM_NEGAAEPARAM).
+    # auto_contrast: CONTRAST k from the luma P97 - P3 span (NegaRef +0x208A),
+    # k = 1000 + coverage (k_table - 1000) / 100, applied as k/1000 on top of
+    # the contrast preset. auto_contrast_coverage is the COL_POINT coverage
+    # term (untraced, [ESTIMATE]; 100 = full table value).
+    auto_contrast: bool = False
+    auto_contrast_coverage: float = 100.0
+    # auto_wb: NegaAwbParam.dat colour balance -> GRAY_BALANCE (dR, 0, dB)
+    # added on the 12-bit bus before DENSITY.
+    auto_wb: bool = False
+    # auto_exposure_model: 52-feature NegaAeParam.dat model sets DENSITY's C
+    # (replaces ae_correction). Only used when auto_exposure is on.
+    auto_exposure_model: bool = False
+    seed: int | None = None
+
+
 @dataclass
 class ScannerParams:
     lens_blur: float = 0.0
@@ -83,6 +168,11 @@ class ScannerParams:
     white_level: float = 0.98
     black_level: float = 0.01
     unsharp_mask: tuple[float, float] = (0.7, 0.7)
+    # "default" keeps the original scanner path untouched.
+    method: Literal["default", "frontier_sp3000", "frontier_sp500"] = "default"
+    capture_profile: str | None = None
+    render_profile: str | None = None
+    frontier: FrontierParams = field(default_factory=FrontierParams)
 
 
 @dataclass

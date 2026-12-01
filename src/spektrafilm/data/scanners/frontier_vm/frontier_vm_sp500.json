@@ -1,0 +1,267 @@
+{
+  "id": "frontier_vm_sp500",
+  "description": "Data decoded from the Fujifilm Frontier 500 (SP500 'Luke' scanner) software VM. Values are copied verbatim from Fujifilm data files ('official' = Fujifilm's own shipped/calibration data, file path in locator). Interpretations (channel order, units, hub-space meaning) and user-supplied scales are labelled estimate placeholders.",
+  "input_matrices": {
+    "sp500_unit_3163563": {
+      "value": [
+        [
+          1.092623638,
+          -0.002238695,
+          0.01884258
+        ],
+        [
+          -0.029641965,
+          1.1379531,
+          -0.048382791
+        ],
+        [
+          0.112119298,
+          -0.053148702,
+          0.985527968
+        ]
+      ],
+      "provenance": {
+        "label": "official",
+        "source": "Fujifilm Frontier DIC II software v2.0-0E-350 VM disk image (user's Drive folder 1D9BBJd56TNoHdaW0-zdb-WVS94e6P4Vr, fuji_sp500_clean.7z, FUJI SP500.vmdk, 2016-11-22)",
+        "locator": "D:\\Fujifilm\\Frontier\\Param\\SCAN\\Luke3163563\\3163563_NEGA_BUNKO.BIN (FFPF profile, stage INPUT_MTX; identical to D:\\Fujifilm\\StgLayer\\Config\\ImgSys\\Profile\\Profiles\\Input\\Nega\\NegaInput_RD3.prf); factory spectral calibration dated 2009-10-16 of the active unit (registry Scanner\\LukeID=3163563)",
+        "notes": "Matrix row/column channel order assumed R,G,B (assumption chosen by the user 2026-11-27; not stated in the file). Hub class DippA, 12-bit density in and out; constant and quadratic terms of the 3x10 matrix are 0 for negative."
+      }
+    },
+    "sp500_mean_3units": {
+      "value": [
+        [
+          1.085957,
+          0.005237,
+          0.016772
+        ],
+        [
+          -0.032557,
+          1.120993,
+          -0.033285
+        ],
+        [
+          0.115278,
+          -0.029318,
+          0.957423
+        ]
+      ],
+      "provenance": {
+        "label": "estimate",
+        "source": "element-wise mean of the three SP500 factory NEGA_BUNKO matrices in the VM (units 3160040, 3163030, 3163563)",
+        "locator": "D:\\Fujifilm\\Frontier\\Param\\SCAN\\Luke<serial>\\<serial>_NEGA_BUNKO.BIN",
+        "notes": "Averaging is our choice (estimate placeholder); per-element std across units <= 0.023. Matrix row/column channel order assumed R,G,B (assumption chosen by the user 2026-11-27; not stated in the file)."
+      }
+    },
+    "sp500_unit_3160040": {
+      "value": [
+        [
+          1.076526511,
+          0.014888158,
+          0.016599212
+        ],
+        [
+          -0.043905777,
+          1.102409266,
+          -0.01498893
+        ],
+        [
+          0.114127705,
+          -0.005396296,
+          0.929149303
+        ]
+      ],
+      "provenance": {
+        "label": "official",
+        "source": "Fujifilm Frontier DIC II software v2.0-0E-350 VM disk image (user's Drive folder 1D9BBJd56TNoHdaW0-zdb-WVS94e6P4Vr, fuji_sp500_clean.7z, FUJI SP500.vmdk, 2016-11-22)",
+        "locator": "D:\\Fujifilm\\Frontier\\Param\\SCAN\\Luke3160040\\3160040_NEGA_BUNKO.BIN (INPUT_MTX), calibrated 2006-01-25",
+        "notes": "Matrix row/column channel order assumed R,G,B (assumption chosen by the user 2026-11-27; not stated in the file)."
+      }
+    },
+    "sp500_unit_3163030": {
+      "value": [
+        [
+          1.088721567,
+          0.003060584,
+          0.014874519
+        ],
+        [
+          -0.024122062,
+          1.122617722,
+          -0.036482953
+        ],
+        [
+          0.119586385,
+          -0.029407837,
+          0.957592919
+        ]
+      ],
+      "provenance": {
+        "label": "official",
+        "source": "Fujifilm Frontier DIC II software v2.0-0E-350 VM disk image (user's Drive folder 1D9BBJd56TNoHdaW0-zdb-WVS94e6P4Vr, fuji_sp500_clean.7z, FUJI SP500.vmdk, 2016-11-22)",
+        "locator": "D:\\Fujifilm\\Frontier\\Param\\SCAN\\Luke3163030\\3163030_NEGA_BUNKO.BIN (INPUT_MTX), calibrated 2009-06-02",
+        "notes": "Matrix row/column channel order assumed R,G,B (assumption chosen by the user 2026-11-27; not stated in the file)."
+      }
+    },
+    "fuji_generic_nega": {
+      "value": [
+        [
+          1.166051771,
+          -0.038043008,
+          0.020247253
+        ],
+        [
+          -0.09137027,
+          1.094455351,
+          0.013498564
+        ],
+        [
+          0.139111011,
+          -0.060592846,
+          0.996261493
+        ]
+      ],
+      "provenance": {
+        "label": "official",
+        "source": "Fujifilm Frontier DIC II software v2.0-0E-350 VM disk image (user's Drive folder 1D9BBJd56TNoHdaW0-zdb-WVS94e6P4Vr, fuji_sp500_clean.7z, FUJI SP500.vmdk, 2016-11-22)",
+        "locator": "D:\\Fujifilm\\StgLayer\\Config\\ImgSys\\Profile\\Profiles\\Input\\Nega\\NegaInput.prf (MODL=None, generic/non-SP500 profile)",
+        "notes": "Matrix row/column channel order assumed R,G,B (assumption chosen by the user 2026-11-27; not stated in the file)."
+      }
+    }
+  },
+  "post_matrix_gains": {
+    "value": [
+      1.1083984375,
+      1.052734375,
+      0.892578125
+    ],
+    "value_over_1024": [
+      1135,
+      1078,
+      914
+    ],
+    "provenance": {
+      "label": "official",
+      "source": "Fujifilm Frontier DIC II software v2.0-0E-350 VM disk image (user's Drive folder 1D9BBJd56TNoHdaW0-zdb-WVS94e6P4Vr, fuji_sp500_clean.7z, FUJI SP500.vmdk, 2016-11-22)",
+      "locator": "INPUT_1DLUT_2 a1 coefficients, identical in NegaInput.prf, NegaInput_RD3.prf and all three units' NEGA_BUNKO.BIN",
+      "notes": "Stored as doubles 1.108398/1.052734/0.892578 (= n/1024). Matrix row/column channel order assumed R,G,B (assumption chosen by the user 2026-11-27; not stated in the file). In this simulation the gradation step re-normalises by the stock's own gamma in the same space, so these gains cancel in the rendered output; they are kept for fidelity of the INSTRUMENT_DENSITY tap."
+    }
+  },
+  "key_steps": {
+    "codes_per_density_click": {
+      "value": 15,
+      "provenance": {
+        "label": "official",
+        "source": "FRONTIER 500 SP500 Condition Setup manual pp3us-b1062e and VM file",
+        "locator": "manual 4.3.5 Custom Setting 'Key Step Width Setup: Dc, Dm, Dy: Normally enter 15'; D:\\Fujifilm\\Frontier\\Param\\imgp\\corrch-sys.dat / corrch-usr.dat (15,15,15)",
+        "notes": "negative input type"
+      }
+    },
+    "codes_per_cmy_click": {
+      "value": 8,
+      "provenance": {
+        "label": "official",
+        "source": "FRONTIER 500 SP500 Condition Setup manual pp3us-b1062e and VM file",
+        "locator": "manual 4.3.5 'C, M, Y: Normally enter 8'; corrch-sys.dat (8,8,8)",
+        "notes": "negative input type; reversal uses C,M,Y=4 and D=8"
+      }
+    },
+    "density_click_D": {
+      "value": 0.1,
+      "provenance": {
+        "label": "estimate",
+        "source": "user statement 2026-11-27: one density click = 1/3 stop ~ 0.10 D",
+        "locator": "",
+        "notes": "estimate placeholder; not printed in any Fujifilm source found"
+      }
+    },
+    "density_per_code_D": {
+      "value": 0.001953125,
+      "provenance": {
+        "label": "official",
+        "source": "FdiaSetup.dll (StgLayer Programs, IIPA V2_5_1_09) and ScanMain.exe disassembly",
+        "locator": "FdiaSetup FUN_1004d9c8: L = 10^(code / 512.0) (10.0 @0x10146560, 512.0 @0x10146558); NegaRefParam.dat +0x30 = 512 codes per D; ScanMain FUN_0045e3c0 / FUN_0045e410: Abso = 512 for negative and B&W, 256 for reversal",
+        "notes": "1/512 D per 12-bit hub code for negatives (reversal 1/256). Replaces the refuted 0.10/15 = 0.0067 D placeholder. Residual estimate: the byte-level ScanMain -> Fdia buffer hand-off and per-scan AdScale were not traced."
+      }
+    },
+    "cmy_click_D": {
+      "value": 0.05,
+      "provenance": {
+        "label": "estimate",
+        "source": "derived: 8 codes x (0.10/15) D per code ~ 0.053 D, rounded; user-approved 2026-11-27",
+        "locator": "",
+        "notes": "estimate placeholder; not printed"
+      }
+    },
+    "codes_per_key_unit": {
+      "value": 2.3277467411545625,
+      "provenance": {
+        "label": "official",
+        "source": "FdiaSetup.dll (StgLayer Programs, 2006-01-31, IIPA V2_5_1_09) disassembly",
+        "locator": "FUN_1000251c: a0 = v * 10000 / K (integer division); FUN_10004444: K = 4296 for Scnrng (negative). 10000/4296 ≈ 2.3277467411545625 12-bit codes per key unit. FUN_100048f0 negates v for Scnrng and Scnrbw.",
+        "notes": "applied before CONTRAST as a per-channel 12-bit offset. Click-to-key-unit mapping is a separate estimate placeholder (see key_clicks_to_dcmy_keys)."
+      }
+    }
+  },
+  "output_lut_fs3d_pd2srgb": {
+    "file": "fs3d_pd2srgb_33.npy",
+    "sha256": "a4ab9b95e70ac85d9dedd14bba075a13e8c48359c5bb3cb79d51942373532d4c",
+    "grid_nodes_pd10": {
+      "value": [
+        0,
+        32,
+        64,
+        96,
+        128,
+        160,
+        192,
+        224,
+        256,
+        288,
+        320,
+        352,
+        384,
+        416,
+        448,
+        480,
+        512,
+        544,
+        576,
+        608,
+        640,
+        672,
+        704,
+        736,
+        768,
+        800,
+        832,
+        864,
+        896,
+        928,
+        960,
+        992,
+        1020
+      ],
+      "provenance": {
+        "label": "official",
+        "source": "Fujifilm Frontier DIC II software v2.0-0E-350 VM disk image (user's Drive folder 1D9BBJd56TNoHdaW0-zdb-WVS94e6P4Vr, fuji_sp500_clean.7z, FUJI SP500.vmdk, 2016-11-22)",
+        "locator": "D:\\Fujifilm\\StgLayer\\Config\\ImgSys\\Profile\\Profiles\\Output\\FS3D_PD2Srgb.prf, stage OUTPUT_3DLUT axis node tables (33 nodes, 10-bit PD codes)",
+        "notes": "array shape (33,33,33,3) uint8 sRGB, indexed [pd0,pd1,pd2]; axis0->red primary, axis1->green, axis2->blue (from rendered primaries). Same table as FS3D_PD2Lcd/PD2Crt and the float twin D:\\Fujifilm\\CompositeSS\\Data\\Dpen2Srgb.3dp ('Srgb V4 -> F-Color(PD) for 12D Paper')."
+      }
+    },
+    "pd_from_srgb_mapping": {
+      "value": "invert_neutral_axis",
+      "provenance": {
+        "label": "estimate",
+        "source": "our choice: the simulation has no Fujifilm PD signal, so PD is obtained per channel by inverting the LUT's own neutral axis; neutrals pass through unchanged and only chromatic colours take the Fuji print-gamut shaping",
+        "locator": "",
+        "notes": "estimate placeholder"
+      }
+    }
+  },
+  "provenance": {
+    "label": "official",
+    "source": "Fujifilm Frontier DIC II software v2.0-0E-350 VM disk image (user's Drive folder 1D9BBJd56TNoHdaW0-zdb-WVS94e6P4Vr, fuji_sp500_clean.7z, FUJI SP500.vmdk, 2016-11-22)",
+    "locator": "see per-entry locators",
+    "notes": "Decoding notes: /workspace/frontier-vm/findings/REPORT.md (not in repo)."
+  }
+}

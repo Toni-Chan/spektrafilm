@@ -20,6 +20,7 @@ from dataclasses import dataclass
 
 from spektrafilm.runtime.params_schema import (
     EnlargerParams,
+    FrontierParams,
     DiffusionFilterParams,
     DirCouplersParams,
     GlareParams,
@@ -40,6 +41,15 @@ from spektrafilm_gui.options import (
     OutputGamutCompressAlgorithms,
     RGBColorSpaces,
     RGBtoRAWMethod,
+    ScannerMethods,
+    FrontierRollSetups,
+    FrontierContrasts,
+    FrontierSharpness,
+    FrontierOutputSpaces,
+    FrontierInputMatrices,
+    FrontierOutputLuts,
+    FrontierLookDomains,
+    FrontierToneAdjust,
 )
 
 
@@ -560,6 +570,14 @@ SCANNER_MANIFEST = GroupManifest(
     collapsed_by_default=True,
     fields=(
         ParamSpec(
+            f"{_SC}.method",
+            tier="basic",
+            enum=ScannerMethods,
+            tooltip="default: the existing generic scanner after the print. frontier_sp3000 / frontier_sp500: "
+                    "simulated Fujifilm Frontier film scan (LED capture + Frontier rendering), skipping the "
+                    "enlarger and paper. Frontier values are estimates (provenance: estimate) until measured.",
+        ),
+        ParamSpec(
             f"{_SC}.lens_blur",
             tier="basic",
             min=0,
@@ -592,6 +610,114 @@ SCANNER_MANIFEST = GroupManifest(
             step=0.05,
             tooltip="Apply unsharp mask to the scan, [sigma in pixel, amount].",
         ),
+    ),
+)
+
+
+_FR = "scanner.frontier"
+_EST = " [provenance: estimate; see docs/frontier/evidence.md]"
+
+FRONTIER_MANIFEST = GroupManifest(
+    title="Frontier",
+    group_path=_FR,
+    group_cls=FrontierParams,
+    collapsed_by_default=True,
+    fields=(
+        ParamSpec(f"{_FR}.contrast", tier="basic", enum=FrontierContrasts,
+                  tooltip="Frontier gradation preset (soft/standard/hard contrast slope)." + _EST),
+        ParamSpec(f"{_FR}.density_offset", tier="basic", step=0.01, decimals=3,
+                  tooltip="Per-channel R, G, B density offset subtracted before gradation (Frontier colour keys), log10 units." + _EST),
+        ParamSpec(f"{_FR}.brightness_offset", tier="basic", step=0.1, decimals=2,
+                  tooltip="Frontier density (brightness) key in stops." + _EST),
+        ParamSpec(f"{_FR}.sharpness", tier="basic", enum=FrontierSharpness,
+                  tooltip="Frontier sharpness level (unsharp-mask surrogate, applied once)." + _EST),
+        ParamSpec(f"{_FR}.hyper_tone", tier="basic", min=0, max=1, step=0.05,
+                  tooltip="Hyper Tone surrogate: edge-aware large-scale contrast compression, 0 = off." + _EST),
+        ParamSpec(f"{_FR}.roll_density_setup", enum=FrontierRollSetups,
+                  tooltip="Per-roll density setup; only used by simulate_roll (batch), ignored for a single frame."),
+        ParamSpec(f"{_FR}.output_space", tier="basic", enum=FrontierOutputSpaces,
+                  tooltip="Frontier output colour space (sRGB or Adobe RGB)."),
+        ParamSpec(f"{_FR}.input_matrix", enum=FrontierInputMatrices,
+                  tooltip="Negative input density matrix + gains decoded from the SP500 software (official Fujifilm data; "
+                          "R,G,B channel order is an assumption). auto = SP500 unit 3163563 for frontier_sp500, none for "
+                          "frontier_sp3000; none = previous behaviour."),
+        ParamSpec(f"{_FR}.output_lut", enum=FrontierOutputLuts,
+                  tooltip="Optional Fujifilm FS3D_PD2Srgb 33^3 output LUT (sRGB only). The PD input is derived by "
+                          "inverting the LUT's neutral axis." + _EST),
+        ParamSpec(f"{_FR}.stdtone", tier="basic",
+                  tooltip="Optional STDTONE set A (3x1024 S-curve from ColorData.dat 0x404) in the 10-bit PD "
+                          "domain, after Hyper Tone and before the PD->sRGB LUT. Needs ColorData.dat "
+                          "(SPEKTRAFILM_COLORDATA). [CODE] FdiaPreference.dll CNegaPreference::GetProfile @ 0x1000ba78. "
+                          "Off by default."),
+        ParamSpec(f"{_FR}.color3d", tier="basic",
+                  tooltip="Optional COLOR3D set A (32^3 from ColorData.dat 0xdc04) in the 10-bit PD domain, "
+                          "after STDTONE/CHROMA and before the PD->sRGB LUT. Needs ColorData.dat. "
+                          "[CODE] same GetProfile. Stage order is [ESTIMATE] from IceScript.ini. Off by default."),
+        ParamSpec(f"{_FR}.chroma", tier="basic", min=-9, max=9, step=1, decimals=0,
+                  tooltip="Optional CHROMA saturation s in [-9, 9] on 10-bit PD codes: out = mean + (1+0.06s)(in-mean); "
+                          "s = -9 fully desaturates. [CODE] FdiaPreference.dll FUN_10007fe4 @ 0x10007fe4. 0 = off."),
+        ParamSpec(f"{_FR}.tone_adjust", tier="basic", enum=FrontierToneAdjust,
+                  tooltip="Tone Adjust / 覆い焼き (manualHypertone): 7 contrast presets applied as "
+                          "HYPER_TONE in the 10-bit RGB domain, before STDTONE / CHROMA / COLOR3D. "
+                          "standard (0, 0) is a no-op (the default). all_hard / all_soft set highlight "
+                          "and shadow levels to ±50; highlight_* and shadow_* touch only one half. "
+                          "Needs NegaRefParam.dat (SPEKTRAFILM_NEGAREFPARAM) when not standard. "
+                          "[CODE] ConvPrmCond levels and FdiaHyperTone engine; [ESTIMATE] k=level/50 "
+                          "hop, NegaRef +0x7490 source, and full-res buffer. See evidence.md V25."),
+        ParamSpec(f"{_FR}.look_domain", tier="basic", enum=FrontierLookDomains,
+                  tooltip="Domain of the 10-bit STDTONE / CHROMA / COLOR3D block. rgb (default) follows "
+                          "the verified increasing-lightness polarity after 12TO10 ([DATA]/[CODE]: "
+                          "FS3D_PD2Srgb 0→black / max→white, Setup12_10 and PD10_8 polarity-preserving, "
+                          "STDTONE increasing S-curve). cmy is an optional [ESTIMATE] / experimental "
+                          "look-match that inverts 10-bit codes (1023 − x) into the look tables and "
+                          "back; HYPER_TONE and the FS3D_PD2Srgb LUT stay in RGB polarity. Residual "
+                          "colour shifts are more likely from upstream mismatches (CCD-to-density, "
+                          "Setup12_10, stock model) than from look-table polarity. Look stages stay "
+                          "off by default. See docs/frontier/evidence.md V23."),
+        ParamSpec(f"{_FR}.stdtone_strength", tier="basic", min=0, max=1, step=0.05, decimals=2,
+                  tooltip="Blend STDTONE set A toward identity, used only when STDTONE is on. 1 = official "
+                          "S-curve, 0 = no-op. Default 0.75 is an [ESTIMATE] placeholder, chosen after an "
+                          "exposure-matched sweep on two frames (best on the T110 Sony JPEG at ~+0.83 stop; "
+                          "the PS frame prefers lower). Not a Fujifilm value. See docs/frontier/evidence.md V24."),
+        ParamSpec(f"{_FR}.dcmy_keys", tier="basic", step=1, decimals=1,
+                  tooltip="Optional DCMY C, M, Y key units, applied before contrast as 12-bit offsets of "
+                          "±key·10000/4296 codes (~0.00455 D at 1/512 D/code; sign negated for negatives). [CODE] FdiaSetup.dll "
+                          "FUN_1000251c / FUN_10004444 / FUN_100048f0. Click-to-key-unit (V19) is an [ESTIMATE] placeholder. "
+                          "(0,0,0) is off."),
+        ParamSpec(f"{_FR}.auto_exposure", tier="basic",
+                  tooltip="Frontier DENSITY auto-exposure (the scanner's per-frame exposure stage, not the "
+                          "camera auto exposure): shifts R, G, B uniformly so the frame's luminance mean lands at "
+                          "512 - 38 = 474 on the 12-bit bus, before DCMY and contrast, then RANGE_ADJ "
+                          "(512 + 0.875(x - 512)) and 12TO10 = clamp(x, 0, 1023), a ~2.29 D window. [CODE] "
+                          "FdiaSetup.dll DENSITY / RANGE_ADJ / 12TO10 formulas, pivot 512, bias 38, 1/512 D per code, "
+                          "(R+G+B)/3 luma. [ESTIMATE] the code-to-density anchor of the simulation. Off by default "
+                          "(output unchanged). See evidence.md V26, V27."),
+        ParamSpec(f"{_FR}.ae_correction", tier="basic", min=-100, max=100, step=1, decimals=0,
+                  tooltip="Auto-exposure model correction C in [-100, 100] (density_code = mean + 38 + "
+                          "round(4.0448 C)). 0 = mean-centering only. Replaced by the NegaAeParam.dat model's C "
+                          "when auto_exposure_model is on. Used only when auto_exposure is on."),
+        ParamSpec(f"{_FR}.auto_exposure_model", tier="basic",
+                  tooltip="Frontier 52-feature auto-exposure model (NegaAeParam.dat, SPEKTRAFILM_NEGAAEPARAM; "
+                          "not shipped) sets DENSITY's C. [CODE] FdiaSetup.dll FUN_1003aba0: winsorise, "
+                          "two-bank prototype model (bank 0 without a face), 2:1 blend of the two nearest "
+                          "prototypes, C clamped to [-100, 100]; bank-0 thin-negative correction. [ESTIMATE] parts "
+                          "of the feature extractor (region-growing seeds, analysis grid). Needs NegaRefParam.dat. "
+                          "Used only when auto_exposure is on. Off by default. See evidence.md V30."),
+        ParamSpec(f"{_FR}.auto_wb", tier="basic",
+                  tooltip="Frontier auto colour balance (NegaAwbParam.dat, SPEKTRAFILM_NEGAAWBPARAM; not shipped) "
+                          "-> GRAY_BALANCE (dR, 0, dB) codes on the 12-bit bus before DENSITY. [CODE] FdiaSetup.dll "
+                          "FUN_10052f90: 200-slot two-pass feature pool, 25 features -> 5 hidden -> nearest of "
+                          "6 prototypes -> sparse regressor, times a 4-factor confidence. [ESTIMATE] analysis grid "
+                          "and hub mapping. Off by default. See evidence.md V29."),
+        ParamSpec(f"{_FR}.auto_contrast", tier="basic",
+                  tooltip="Frontier auto CONTRAST: k from the (R+G+B)/3 luma span, idx = (P97 - P3)/2 into "
+                          "NegaRefParam.dat +0x208A (1333 for flat frames up to ~0.6 D, 1000 above ~0.8 D), "
+                          "applied as k/1000 on top of the contrast preset. [CODE] FdiaSetup.dll FUN_100551d8. "
+                          "Needs NegaRefParam.dat (SPEKTRAFILM_NEGAREFPARAM). Off by default. See evidence.md V28."),
+        ParamSpec(f"{_FR}.auto_contrast_coverage", tier="basic", min=0, max=100, step=1, decimals=0,
+                  tooltip="Coverage term of auto CONTRAST: k = 1000 + coverage (k_table - 1000) / 100 [CODE]. "
+                          "The scanner derives it from a colour-point count that is not traced [ESTIMATE]; "
+                          "100 = full table value."),
     ),
 )
 
@@ -868,6 +994,7 @@ ALL_MANIFESTS = (
     CAMERA_DIFFUSION_MANIFEST,
     ENLARGER_DIFFUSION_MANIFEST,
     SCANNER_MANIFEST,
+    FRONTIER_MANIFEST,
     INPUT_GAMUT_COMPRESS_MANIFEST,
     OUTPUT_GAMUT_COMPRESS_MANIFEST,
 )

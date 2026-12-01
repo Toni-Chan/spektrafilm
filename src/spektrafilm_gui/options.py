@@ -66,3 +66,60 @@ class OutputGamutCompressAlgorithms(Enum):
     cam16ucs = "cam16ucs"
 
 
+
+
+class ScannerMethods(Enum):
+    default = "default"
+    frontier_sp3000 = "frontier_sp3000"
+    frontier_sp500 = "frontier_sp500"
+
+
+class FrontierRollSetups(Enum):
+    off = "off"
+    roll = "roll"
+
+
+class FrontierContrasts(Enum):
+    soft = "soft"
+    standard = "standard"
+    hard = "hard"
+
+
+class FrontierSharpness(Enum):
+    off = "off"
+    low = "low"
+    std = "std"
+    high = "high"
+
+
+class FrontierInputMatrices(Enum):
+    auto = "auto"
+    sp500_unit_3163563 = "sp500_unit_3163563"
+    sp500_mean_3units = "sp500_mean_3units"
+    fuji_generic_nega = "fuji_generic_nega"
+    none = "none"
+
+
+class FrontierOutputLuts(Enum):
+    off = "off"
+    fs3d_pd2srgb = "fs3d_pd2srgb"
+
+
+class FrontierLookDomains(Enum):
+    rgb = "rgb"
+    cmy = "cmy"
+
+
+class FrontierToneAdjust(Enum):
+    standard = "standard"
+    all_hard = "all_hard"
+    all_soft = "all_soft"
+    highlight_hard = "highlight_hard"
+    highlight_soft = "highlight_soft"
+    shadow_hard = "shadow_hard"
+    shadow_soft = "shadow_soft"
+
+
+class FrontierOutputSpaces(Enum):
+    sRGB = "sRGB"
+    AdobeRGB = "AdobeRGB"
