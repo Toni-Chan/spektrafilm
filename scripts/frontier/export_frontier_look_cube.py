@@ -17,9 +17,15 @@ cineon ([ESTIMATE] placeholder):
     PD = 1020 * D / ((1023-95)*0.002). This is not a calibrated Cineon→PD
     conversion.
 
-Stage order STDTONE → COLOR3D → FS3D_PD2Srgb is [ESTIMATE] from IceScript.ini.
+Stage order HYPER_TONE → STDTONE → CHROMA → COLOR3D → FS3D_PD2Srgb is
+[CODE] IceScriptCore @ 0x100363e8, with a residual [ESTIMATE] that
+Execute() was not single-stepped. A 3D LUT cannot represent the spatial
+IIR, so Tone Adjust is baked as the uniform-field curve (L' = L − 12).
+Default look_domain is rgb (verified increasing-lightness polarity);
+cmy is an optional [ESTIMATE] invert around the look tables only.
 Sources: FdiaPreference.dll GetProfile @ 0x1000ba78, ColorData.dat 0x404 / 0xdc04;
-FS3D_PD2Srgb official LUT. Requires ColorData.dat (SPEKTRAFILM_COLORDATA).
+FS3D_PD2Srgb official LUT. Requires ColorData.dat (SPEKTRAFILM_COLORDATA)
+and, when tone_adjust is not standard, NegaRefParam.dat (SPEKTRAFILM_NEGAREFPARAM).
 """
 from __future__ import annotations
 
@@ -51,20 +57,25 @@ def _pd_from_unit(unit: np.ndarray, encoding: str) -> np.ndarray:
 
 
 def build_lut(size: int, encoding: str, chroma: float = 0.0,
-              look_domain: str = "cmy", stdtone_strength: float = 0.75) -> np.ndarray:
+              look_domain: str = "rgb", stdtone_strength: float = 0.75,
+              tone_adjust: str = "standard") -> np.ndarray:
     from spektrafilm.model.frontier_look import apply_preference_look
     from spektrafilm.model.frontier_vm import apply_fs3d_pd2srgb
 
     u = np.linspace(0.0, 1.0, size)
     grid = np.stack(np.meshgrid(u, u, u, indexing="ij"), axis=-1)  # (S,S,S,3) r,g,b
     pd = _pd_from_unit(grid, encoding)
+    # hypertone_spatial=False: bake the uniform-field T curve, not a
+    # spatial IIR across LUT lattice neighbours.
     pd = apply_preference_look(pd, stdtone=True, chroma=chroma, color3d=True,
-                               look_domain=look_domain, stdtone_strength=stdtone_strength)
+                               look_domain=look_domain, stdtone_strength=stdtone_strength,
+                               tone_adjust=tone_adjust, hypertone_spatial=False)
     return apply_fs3d_pd2srgb(pd)
 
 
 def write_cube(path: Path, table: np.ndarray, encoding: str, chroma: float,
-               look_domain: str = "cmy", stdtone_strength: float = 0.75) -> None:
+               look_domain: str = "rgb", stdtone_strength: float = 0.75,
+               tone_adjust: str = "standard") -> None:
     size = table.shape[0]
     if encoding == "pd10":
         enc_comment = (
@@ -83,12 +94,14 @@ def write_cube(path: Path, table: np.ndarray, encoding: str, chroma: float,
         "# Stages: STDTONE set A (ColorData.dat 0x404) -> CHROMA"
         + (f" s={chroma}" if chroma else " (off)")
         + " -> COLOR3D set A (0xdc04) -> FS3D_PD2Srgb.",
-        f"# look_domain={look_domain} ([ESTIMATE] if cmy: invert 1023-x into the preference "
-        "block only; output LUT stays RGB).",
+        f"# look_domain={look_domain} (rgb is the verified 10-bit polarity; "
+        "[ESTIMATE] if cmy: invert 1023-x into STDTONE/CHROMA/COLOR3D only; "
+        "HYPER_TONE and the output LUT stay RGB).",
         f"# stdtone_strength={stdtone_strength} ([ESTIMATE] blend toward identity).",
+        f"# tone_adjust={tone_adjust} (uniform-field HYPER_TONE; spatial IIR not baked).",
         "# [CODE] FdiaPreference.dll CNegaPreference::GetProfile @ 0x1000ba78;",
-        "#        FUN_10007fe4 (CHROMA); FS3D_PD2Srgb official LUT.",
-        "# Stage order is [ESTIMATE] from IceScript.ini. RGB order is an assumption.",
+        "#        FUN_10007fe4 (CHROMA); IceScriptCore @ 0x100363e8; FS3D_PD2Srgb official LUT.",
+        "# Residual [ESTIMATE]: Execute() not single-stepped. RGB order is an assumption.",
         f"LUT_3D_SIZE {size}",
         "DOMAIN_MIN 0.0 0.0 0.0",
         "DOMAIN_MAX 1.0 1.0 1.0",
@@ -197,8 +210,17 @@ def main(argv=None) -> int:
     ap.add_argument("--encoding", choices=("pd10", "cineon"), default="pd10")
     ap.add_argument("--size", type=int, default=33, help="LUT_3D_SIZE (default 33, matches FS3D nodes)")
     ap.add_argument("--chroma", type=float, default=0.0)
-    ap.add_argument("--look-domain", choices=("rgb", "cmy"), default="cmy")
+    ap.add_argument("--look-domain", choices=("rgb", "cmy"), default="rgb")
     ap.add_argument("--stdtone-strength", type=float, default=0.75)
+    ap.add_argument(
+        "--tone-adjust",
+        choices=("standard", "all_hard", "all_soft",
+                 "highlight_hard", "highlight_soft",
+                 "shadow_hard", "shadow_soft"),
+        default="standard",
+        help="Tone Adjust preset baked as the uniform-field HYPER_TONE curve "
+             "(spatial IIR is not represented in a 3D LUT). Default standard is a no-op.",
+    )
     ap.add_argument("--colordata", type=Path, default=None, help="Path to ColorData.dat")
     ap.add_argument("--out-dir", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--render-sample", action="store_true", help="Also render a before/after PNG")
@@ -212,11 +234,13 @@ def main(argv=None) -> int:
     out_dir = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
     table = build_lut(args.size, args.encoding, args.chroma,
-                     look_domain=args.look_domain, stdtone_strength=args.stdtone_strength)
+                     look_domain=args.look_domain, stdtone_strength=args.stdtone_strength,
+                     tone_adjust=args.tone_adjust)
     name = f"frontier_look_stdtone_color3d_pd2srgb_{args.encoding}_{args.size}.cube"
     dest = out_dir / name
     write_cube(dest, table, args.encoding, args.chroma,
-               look_domain=args.look_domain, stdtone_strength=args.stdtone_strength)
+               look_domain=args.look_domain, stdtone_strength=args.stdtone_strength,
+               tone_adjust=args.tone_adjust)
     print(f"wrote {dest}  ({dest.stat().st_size} bytes, size={args.size}, encoding={args.encoding})")
 
     if args.render_sample:

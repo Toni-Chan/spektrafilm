@@ -49,6 +49,7 @@ from spektrafilm_gui.options import (
     FrontierInputMatrices,
     FrontierOutputLuts,
     FrontierLookDomains,
+    FrontierToneAdjust,
 )
 
 
@@ -655,13 +656,24 @@ FRONTIER_MANIFEST = GroupManifest(
         ParamSpec(f"{_FR}.chroma", tier="basic", min=-9, max=9, step=1, decimals=0,
                   tooltip="Optional CHROMA saturation s in [-9, 9] on 10-bit PD codes: out = mean + (1+0.06s)(in-mean); "
                           "s = -9 fully desaturates. [CODE] FdiaPreference.dll FUN_10007fe4 @ 0x10007fe4. 0 = off."),
+        ParamSpec(f"{_FR}.tone_adjust", tier="basic", enum=FrontierToneAdjust,
+                  tooltip="Tone Adjust / 覆い焼き (manualHypertone): 7 contrast presets applied as "
+                          "HYPER_TONE in the 10-bit RGB domain, before STDTONE / CHROMA / COLOR3D. "
+                          "standard (0, 0) is a no-op (the default). all_hard / all_soft set highlight "
+                          "and shadow levels to ±50; highlight_* and shadow_* touch only one half. "
+                          "Needs NegaRefParam.dat (SPEKTRAFILM_NEGAREFPARAM) when not standard. "
+                          "[CODE] ConvPrmCond levels and FdiaHyperTone engine; [ESTIMATE] k=level/50 "
+                          "hop, NegaRef +0x7490 source, and full-res buffer. See evidence.md V25."),
         ParamSpec(f"{_FR}.look_domain", tier="basic", enum=FrontierLookDomains,
-                  tooltip="Domain of the 10-bit STDTONE / CHROMA / COLOR3D block. cmy (default when those "
-                          "stages are used) inverts 10-bit codes (1023 − x) into the block and back; the "
-                          "FS3D_PD2Srgb LUT stays in RGB polarity ((0,0,0) is black). [ESTIMATE] (user "
-                          "decision 2026-11-28); conflicts with [CODE] 10-bit polarity (HYPER_TONE L=0 is "
-                          "shadows, MONOTONE is Rec.601). Look stages themselves stay off by default. "
-                          "See docs/frontier/evidence.md V23."),
+                  tooltip="Domain of the 10-bit STDTONE / CHROMA / COLOR3D block. rgb (default) follows "
+                          "the verified increasing-lightness polarity after 12TO10 ([DATA]/[CODE]: "
+                          "FS3D_PD2Srgb 0→black / max→white, Setup12_10 and PD10_8 polarity-preserving, "
+                          "STDTONE increasing S-curve). cmy is an optional [ESTIMATE] / experimental "
+                          "look-match that inverts 10-bit codes (1023 − x) into the look tables and "
+                          "back; HYPER_TONE and the FS3D_PD2Srgb LUT stay in RGB polarity. Residual "
+                          "colour shifts are more likely from upstream mismatches (CCD-to-density, "
+                          "Setup12_10, stock model) than from look-table polarity. Look stages stay "
+                          "off by default. See docs/frontier/evidence.md V23."),
         ParamSpec(f"{_FR}.stdtone_strength", tier="basic", min=0, max=1, step=0.05, decimals=2,
                   tooltip="Blend STDTONE set A toward identity, used only when STDTONE is on. 1 = official "
                           "S-curve, 0 = no-op. Default 0.75 is an [ESTIMATE] placeholder, chosen after an "

@@ -108,12 +108,20 @@ class FrontierParams:
     color3d: bool = False
     chroma: float = 0.0  # s in [-9, 9]; 0 is identity. [CODE] FUN_10007fe4
     # Domain of the 10-bit preference block (STDTONE / CHROMA / COLOR3D).
-    # "cmy" inverts codes (1023 − x) into that block and back; the
-    # FS3D_PD2Srgb LUT stays in RGB polarity. Default "cmy" is an
-    # [ESTIMATE] (user decision 2026-11-28); it conflicts with [CODE]
-    # 10-bit polarity (HYPER_TONE / MONOTONE). Look stages themselves
-    # stay off by default. Must match frontier_look.DEFAULT_LOOK_DOMAIN.
-    look_domain: Literal["rgb", "cmy"] = "cmy"
+    # Default "rgb" follows the [DATA]/[CODE] increasing-lightness polarity
+    # after 12TO10 (user decision 2026-12-01). "cmy" inverts codes
+    # (1023 − x) into STDTONE / CHROMA / COLOR3D only and back; HYPER_TONE
+    # and the FS3D_PD2Srgb LUT stay in RGB polarity. "cmy" is an
+    # [ESTIMATE] / experimental look-match. Look stages themselves stay
+    # off by default. Must match frontier_look.DEFAULT_LOOK_DOMAIN.
+    look_domain: Literal["rgb", "cmy"] = "rgb"
+    # Tone Adjust / 覆い焼き (manualHypertone) 7-setting presets, applied
+    # as HYPER_TONE before STDTONE / CHROMA / COLOR3D. "standard" (0, 0)
+    # is a no-op. Off by default. The k=level/50 hop, NegaRef +0x7490
+    # source, and full-res buffer are [ESTIMATE]; see evidence.md V25.
+    tone_adjust: Literal["standard", "all_hard", "all_soft",
+                         "highlight_hard", "highlight_soft",
+                         "shadow_hard", "shadow_soft"] = "standard"
     # Blend of STDTONE set A toward identity, used only when stdtone is on.
     # [ESTIMATE] placeholder (user choice 2026-11-28 after an exposure-matched
     # sweep on T1101248 / PS522328: 0.75 best on T110 at ~+0.83 stop; PS

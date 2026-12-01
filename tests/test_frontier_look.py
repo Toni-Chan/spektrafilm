@@ -282,13 +282,17 @@ def test_look_domain_and_strength_change_pipeline_output(monkeypatch):
     cmy_soft = simulate(_colour_patches(), _p(stdtone=True, color3d=True, output_lut="fs3d_pd2srgb",
                                               look_domain="cmy", stdtone_strength=0.75),
                         digest_params_first=False)
-    # default look_domain/strength when stages are enabled (cmy, 0.75)
+    # default look_domain/strength when stages are enabled (rgb, 0.75)
     defaulted = simulate(_colour_patches(), _p(stdtone=True, color3d=True, output_lut="fs3d_pd2srgb"),
                          digest_params_first=False)
+    rgb_soft = simulate(_colour_patches(), _p(stdtone=True, color3d=True, output_lut="fs3d_pd2srgb",
+                                              look_domain="rgb", stdtone_strength=0.75),
+                        digest_params_first=False)
     assert old.min() >= 0 and old.max() <= 1
     assert np.max(np.abs(cmy_full - old)) > 1e-3
     assert np.max(np.abs(cmy_soft - cmy_full)) > 1e-3
-    np.testing.assert_allclose(defaulted, cmy_soft, atol=1e-12)
+    np.testing.assert_allclose(defaulted, rgb_soft, atol=1e-12)
+    assert np.max(np.abs(defaulted - cmy_soft)) > 1e-3
     # strength 0 is STDTONE off (COLOR3D still runs)
     no_tone = simulate(_colour_patches(), _p(stdtone=False, color3d=True, output_lut="fs3d_pd2srgb",
                                              look_domain="cmy"),

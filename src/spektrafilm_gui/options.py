@@ -110,6 +110,16 @@ class FrontierLookDomains(Enum):
     cmy = "cmy"
 
 
+class FrontierToneAdjust(Enum):
+    standard = "standard"
+    all_hard = "all_hard"
+    all_soft = "all_soft"
+    highlight_hard = "highlight_hard"
+    highlight_soft = "highlight_soft"
+    shadow_hard = "shadow_hard"
+    shadow_soft = "shadow_soft"
+
+
 class FrontierOutputSpaces(Enum):
     sRGB = "sRGB"
     AdobeRGB = "AdobeRGB"

@@ -111,18 +111,32 @@ class FrontierScanningStage:
         self.output_lut = getattr(self._fr, "output_lut", "off")
         if self.output_lut not in ("off", "fs3d_pd2srgb"):
             raise ValueError(f"unknown Frontier output LUT {self.output_lut!r}")
+        from spektrafilm.model.frontier_hypertone import (
+            DEFAULT_TONE_ADJUST, resolve_negaref_path, tone_adjust_is_noop,
+        )
+        from spektrafilm.model.frontier_look import DEFAULT_LOOK_DOMAIN, DEFAULT_STDTONE_STRENGTH
+
         self.stdtone = bool(getattr(self._fr, "stdtone", False))
         self.color3d = bool(getattr(self._fr, "color3d", False))
         self.chroma = float(getattr(self._fr, "chroma", 0.0))
-        self.look_domain = getattr(self._fr, "look_domain", "cmy")
-        self.stdtone_strength = float(getattr(self._fr, "stdtone_strength", 0.75))
+        self.look_domain = getattr(self._fr, "look_domain", DEFAULT_LOOK_DOMAIN)
+        self.stdtone_strength = float(getattr(self._fr, "stdtone_strength", DEFAULT_STDTONE_STRENGTH))
+        self.tone_adjust = getattr(self._fr, "tone_adjust", DEFAULT_TONE_ADJUST)
         self.dcmy_keys = tuple(getattr(self._fr, "dcmy_keys", (0.0, 0.0, 0.0)))
-        self._look_on = self.stdtone or self.color3d or self.chroma != 0.0
+        self._look_on = (
+            self.stdtone or self.color3d or self.chroma != 0.0
+            or not tone_adjust_is_noop(self.tone_adjust)
+        )
         if (self.output_lut == "fs3d_pd2srgb" or self._look_on) and self._fr.output_space != "sRGB":
-            raise ValueError("output_lut / STDTONE / COLOR3D / CHROMA produce sRGB; set output_space='sRGB'")
+            raise ValueError(
+                "output_lut / STDTONE / COLOR3D / CHROMA / Tone Adjust produce sRGB; "
+                "set output_space='sRGB'"
+            )
         if self.stdtone or self.color3d:
             from spektrafilm.model.frontier_look import resolve_colordata_path
             resolve_colordata_path()  # fail early with a clear message
+        if not tone_adjust_is_noop(self.tone_adjust):
+            resolve_negaref_path()  # fail early with a clear message
 
         dc = np.asarray(film.data.density_curves, dtype=np.float64)
         self._data_min = np.minimum(0.0, -np.asarray(film_render_params.grain.density_min, dtype=np.float64))
@@ -215,12 +229,16 @@ class FrontierScanningStage:
 
     def output(self, rendered: np.ndarray) -> np.ndarray:
         from spektrafilm.model.frontier_render import to_output
+        from spektrafilm.model.frontier_hypertone import DEFAULT_TONE_ADJUST, tone_adjust_is_noop
+        from spektrafilm.model.frontier_look import DEFAULT_LOOK_DOMAIN, DEFAULT_STDTONE_STRENGTH
+
         stdtone = bool(getattr(self._fr, "stdtone", False))
         color3d = bool(getattr(self._fr, "color3d", False))
         chroma = float(getattr(self._fr, "chroma", 0.0))
-        look_domain = getattr(self._fr, "look_domain", "cmy")
-        stdtone_strength = float(getattr(self._fr, "stdtone_strength", 0.75))
-        look_on = stdtone or color3d or chroma != 0.0
+        look_domain = getattr(self._fr, "look_domain", DEFAULT_LOOK_DOMAIN)
+        stdtone_strength = float(getattr(self._fr, "stdtone_strength", DEFAULT_STDTONE_STRENGTH))
+        tone_adjust = getattr(self._fr, "tone_adjust", DEFAULT_TONE_ADJUST)
+        look_on = stdtone or color3d or chroma != 0.0 or not tone_adjust_is_noop(tone_adjust)
         if self.output_lut == "fs3d_pd2srgb" or look_on:
             from spektrafilm.model.frontier_look import apply_preference_look
             from spektrafilm.model.frontier_vm import (
@@ -229,11 +247,14 @@ class FrontierScanningStage:
             # Shared mapping into 10-bit PD ([ESTIMATE], same as apply_pd2srgb).
             enc = np.asarray(to_output(rendered, self.render_profile, "sRGB"))
             pd = srgb_encoded_to_pd(enc)
-            # STDTONE → CHROMA → COLOR3D order is [ESTIMATE] from IceScript.ini.
-            # look_domain 'cmy' invert is [ESTIMATE]; the output LUT stays RGB.
+            # HYPER_TONE → STDTONE → CHROMA → COLOR3D is [CODE] IceScriptCore
+            # @ 0x100363e8; residual [ESTIMATE]: Execute() not single-stepped.
+            # look_domain 'cmy' invert is [ESTIMATE] and wraps the look tables
+            # only; HYPER_TONE and the output LUT stay RGB.
             pd = apply_preference_look(
                 pd, stdtone=stdtone, chroma=chroma, color3d=color3d,
                 look_domain=look_domain, stdtone_strength=stdtone_strength,
+                tone_adjust=tone_adjust,
             )
             if self.output_lut == "fs3d_pd2srgb":
                 enc = apply_fs3d_pd2srgb(pd)

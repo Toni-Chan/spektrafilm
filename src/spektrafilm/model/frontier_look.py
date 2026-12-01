@@ -20,14 +20,23 @@ Sources (see docs/frontier/evidence.md):
   rule as ``apply_pd2srgb`` ([ESTIMATE] placeholder; the simulation has no
   native PD signal). 10-bit channel order R, G, B is the same assumption as
   the input matrix.
-* Whether higher PD codes mean a lighter print follows the FS3D_PD2Srgb
-  neutral axis (higher node → higher sRGB) and is otherwise [ESTIMATE].
-* ``look_domain='cmy'`` inverts 10-bit codes (1023 − x) around STDTONE /
-  CHROMA / COLOR3D and inverts back before the FS3D_PD2Srgb LUT, which
-  stays in RGB polarity (table: (0,0,0) is black, axis 0 is the red
-  primary). This is an [ESTIMATE] (user decision 2026-11-28). It conflicts
-  with [CODE] polarity on the same 10-bit bus (HYPER_TONE L=0 is shadows;
-  MONOTONE is Rec.601 on these codes). See docs/frontier/evidence.md V23.
+* After ``12TO10_1DTBL``, the 10-bit bus shared by HYPER_TONE, STDTONE,
+  CHROMA, COLOR3D and FS3D_PD2Srgb is increasing-lightness RGB: [DATA]
+  FS3D_PD2Srgb maps (0,0,0) → sRGB black and (max,max,max) → white,
+  (max,0,0) is red; Setup12_10.dat and PD10_8.prf are polarity-preserving;
+  STDTONE set A is an increasing S-curve. See docs/frontier/evidence.md V23.
+* Default ``look_domain='rgb'`` follows that verified polarity (user
+  decision 2026-12-01). ``look_domain='cmy'`` remains an optional
+  [ESTIMATE] / experimental look-match: it inverts 10-bit codes (1023 − x)
+  around STDTONE / CHROMA / COLOR3D only and inverts back; HYPER_TONE and
+  the FS3D_PD2Srgb LUT stay in RGB polarity. Residual colour shifts versus
+  camera JPEGs or emulation LUTs are more likely to come from upstream
+  mismatches (CCD-to-density scale, Setup12_10, stock model) than from
+  look-table polarity.
+* HYPER_TONE (Tone Adjust / manualHypertone) runs *before* the optional
+  CMY invert, in RGB polarity, then STDTONE → CHROMA → COLOR3D. Stage
+  order is [CODE] from IceScriptCore @ 0x100363e8, with a residual
+  [ESTIMATE] that Execute() was not single-stepped.
 * ``stdtone_strength`` in [0, 1] blends the STDTONE table toward identity.
   The default is an [ESTIMATE], tuned on two frames, not a Fujifilm value.
 """
@@ -39,6 +48,7 @@ from pathlib import Path
 
 import numpy as np
 
+from spektrafilm.model.frontier_hypertone import DEFAULT_TONE_ADJUST
 from spektrafilm.model.frontier_vm import _data_dir, _trilinear
 
 COLORDATA_ENV = "SPEKTRAFILM_COLORDATA"
@@ -53,9 +63,11 @@ COLOR3D_N = 32
 # this, not 1020 (the last FS3D node).
 PD_CODE_MAX = 1023.0
 LOOK_DOMAINS = ("rgb", "cmy")
-# Default when the preference stages are on. [ESTIMATE] (user decision
-# 2026-11-28); see evidence.md V23.
-DEFAULT_LOOK_DOMAIN = "cmy"
+# Default when the preference stages are on. [DATA]/[CODE] increasing-
+# lightness RGB polarity after 12TO10 (user decision 2026-12-01).
+# ``cmy`` remains available as an [ESTIMATE] experimental look-match.
+# See evidence.md V23.
+DEFAULT_LOOK_DOMAIN = "rgb"
 # Blend of STDTONE set A toward identity. [ESTIMATE] placeholder, chosen
 # 2026-11-28 after an exposure-matched sweep on T1101248 and PS522328:
 # 0.75 best matches the contrasty T110 Sony JPEG at ~+0.83 stop; the PS
@@ -192,18 +204,30 @@ def apply_chroma(pd: np.ndarray, s: float) -> np.ndarray:
 
 def apply_preference_look(pd: np.ndarray, *, stdtone: bool = False, chroma: float = 0.0,
                           color3d: bool = False, look_domain: str = DEFAULT_LOOK_DOMAIN,
-                          stdtone_strength: float = DEFAULT_STDTONE_STRENGTH) -> np.ndarray:
-    """Apply enabled preference stages in IceScript.ini order ([ESTIMATE] of run-time order).
+                          stdtone_strength: float = DEFAULT_STDTONE_STRENGTH,
+                          tone_adjust: str = DEFAULT_TONE_ADJUST,
+                          hypertone_spatial: bool = True) -> np.ndarray:
+    """Apply enabled 10-bit stages in IceScriptCore order.
 
-    ``look_domain='cmy'`` inverts 10-bit codes (``1023 − x``) around this
-    block and inverts them back on the way out. The FS3D_PD2Srgb LUT is
-    *not* included in the invert (it is structurally RGB: (0,0,0) is black).
-    That domain choice is an [ESTIMATE]; see the module docstring and
-    docs/frontier/evidence.md V23.
+    Order is HYPER_TONE (Tone Adjust) → STDTONE → CHROMA → COLOR3D.
+    HYPER_TONE placement before the look tables is [CODE]
+    (IceScriptCore @ 0x100363e8); residual [ESTIMATE]: Execute() was
+    not single-stepped.
+
+    HYPER_TONE always runs in increasing-lightness RGB polarity.
+    ``look_domain='cmy'`` is an optional [ESTIMATE] invert (``1023 − x``)
+    around STDTONE / CHROMA / COLOR3D only; the invert is *not* applied
+    to HYPER_TONE or to the FS3D_PD2Srgb LUT. Default ``look_domain`` is
+    ``'rgb'``. ``tone_adjust='standard'`` is a no-op. See
+    docs/frontier/evidence.md V23 and V25.
     """
+    from spektrafilm.model.frontier_hypertone import apply_hypertone, tone_adjust_is_noop
+
     if look_domain not in LOOK_DOMAINS:
         raise ValueError(f"look_domain must be one of {LOOK_DOMAINS}, got {look_domain!r}")
     out = np.asarray(pd, dtype=np.float64)
+    if not tone_adjust_is_noop(tone_adjust):
+        out = apply_hypertone(out, tone_adjust=tone_adjust, spatial=hypertone_spatial)
     if look_domain == "cmy":
         out = PD_CODE_MAX - out
     if stdtone:

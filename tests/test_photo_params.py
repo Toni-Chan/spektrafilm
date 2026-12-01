@@ -237,13 +237,16 @@ class TestFrontierParams:
         assert fr.stdtone is False
         assert fr.color3d is False
         assert fr.chroma == 0.0
-        assert fr.look_domain == 'cmy'
+        assert fr.look_domain == 'rgb'
         assert fr.stdtone_strength == 0.75
+        assert fr.tone_adjust == 'standard'
         assert tuple(fr.dcmy_keys) == (0.0, 0.0, 0.0)
         assert fr.seed is None
+        from spektrafilm.model.frontier_hypertone import DEFAULT_TONE_ADJUST
         from spektrafilm.model.frontier_look import DEFAULT_LOOK_DOMAIN, DEFAULT_STDTONE_STRENGTH
         assert fr.look_domain == DEFAULT_LOOK_DOMAIN
         assert fr.stdtone_strength == DEFAULT_STDTONE_STRENGTH
+        assert fr.tone_adjust == DEFAULT_TONE_ADJUST
 
     def test_frontier_params_clone_deepcopy(self):
         from spektrafilm.runtime.params_builder import clone_runtime_params
