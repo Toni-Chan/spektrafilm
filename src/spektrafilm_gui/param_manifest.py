@@ -694,9 +694,30 @@ FRONTIER_MANIFEST = GroupManifest(
                           "(output unchanged). See evidence.md V26, V27."),
         ParamSpec(f"{_FR}.ae_correction", tier="basic", min=-100, max=100, step=1, decimals=0,
                   tooltip="Auto-exposure model correction C in [-100, 100] (density_code = mean + 38 + "
-                          "round(4.0448 C)). 0 = mean-centering only. The trained NegaAeParam.dat model is not "
-                          "implemented; it would emit C ~ +9 at its feature means. Used only when "
-                          "auto_exposure is on."),
+                          "round(4.0448 C)). 0 = mean-centering only. Replaced by the NegaAeParam.dat model's C "
+                          "when auto_exposure_model is on. Used only when auto_exposure is on."),
+        ParamSpec(f"{_FR}.auto_exposure_model", tier="basic",
+                  tooltip="Frontier 52-feature auto-exposure model (NegaAeParam.dat, SPEKTRAFILM_NEGAAEPARAM; "
+                          "not shipped) sets DENSITY's C. [CODE] FdiaSetup.dll FUN_1003aba0: winsorise, "
+                          "two-bank prototype model (bank 0 without a face), 2:1 blend of the two nearest "
+                          "prototypes, C clamped to [-100, 100]; bank-0 thin-negative correction. [ESTIMATE] parts "
+                          "of the feature extractor (region-growing seeds, analysis grid). Needs NegaRefParam.dat. "
+                          "Used only when auto_exposure is on. Off by default. See evidence.md V30."),
+        ParamSpec(f"{_FR}.auto_wb", tier="basic",
+                  tooltip="Frontier auto colour balance (NegaAwbParam.dat, SPEKTRAFILM_NEGAAWBPARAM; not shipped) "
+                          "-> GRAY_BALANCE (dR, 0, dB) codes on the 12-bit bus before DENSITY. [CODE] FdiaSetup.dll "
+                          "FUN_10052f90: 200-slot two-pass feature pool, 25 features -> 5 hidden -> nearest of "
+                          "6 prototypes -> sparse regressor, times a 4-factor confidence. [ESTIMATE] analysis grid "
+                          "and hub mapping. Off by default. See evidence.md V29."),
+        ParamSpec(f"{_FR}.auto_contrast", tier="basic",
+                  tooltip="Frontier auto CONTRAST: k from the (R+G+B)/3 luma span, idx = (P97 - P3)/2 into "
+                          "NegaRefParam.dat +0x208A (1333 for flat frames up to ~0.6 D, 1000 above ~0.8 D), "
+                          "applied as k/1000 on top of the contrast preset. [CODE] FdiaSetup.dll FUN_100551d8. "
+                          "Needs NegaRefParam.dat (SPEKTRAFILM_NEGAREFPARAM). Off by default. See evidence.md V28."),
+        ParamSpec(f"{_FR}.auto_contrast_coverage", tier="basic", min=0, max=100, step=1, decimals=0,
+                  tooltip="Coverage term of auto CONTRAST: k = 1000 + coverage (k_table - 1000) / 100 [CODE]. "
+                          "The scanner derives it from a colour-point count that is not traced [ESTIMATE]; "
+                          "100 = full table value."),
     ),
 )
 

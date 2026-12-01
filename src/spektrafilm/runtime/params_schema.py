@@ -141,6 +141,22 @@ class FrontierParams:
     # 0 = mean-centering only (no NegaAeParam.dat model). See evidence.md V26.
     auto_exposure: bool = False
     ae_correction: float = 0.0
+    # Tier 2 Frontier auto-setup (all opt-in, off by default; see evidence.md
+    # V28-V30). They read Fujifilm parameter files that are not shipped:
+    # NegaRefParam.dat (SPEKTRAFILM_NEGAREFPARAM), NegaAwbParam.dat
+    # (SPEKTRAFILM_NEGAAWBPARAM), NegaAeParam.dat (SPEKTRAFILM_NEGAAEPARAM).
+    # auto_contrast: CONTRAST k from the luma P97 - P3 span (NegaRef +0x208A),
+    # k = 1000 + coverage (k_table - 1000) / 100, applied as k/1000 on top of
+    # the contrast preset. auto_contrast_coverage is the COL_POINT coverage
+    # term (untraced, [ESTIMATE]; 100 = full table value).
+    auto_contrast: bool = False
+    auto_contrast_coverage: float = 100.0
+    # auto_wb: NegaAwbParam.dat colour balance -> GRAY_BALANCE (dR, 0, dB)
+    # added on the 12-bit bus before DENSITY.
+    auto_wb: bool = False
+    # auto_exposure_model: 52-feature NegaAeParam.dat model sets DENSITY's C
+    # (replaces ae_correction). Only used when auto_exposure is on.
+    auto_exposure_model: bool = False
     seed: int | None = None
 
 

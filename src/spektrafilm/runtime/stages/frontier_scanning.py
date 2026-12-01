@@ -99,6 +99,12 @@ class FrontierScanningStage:
         self._debug = debug_params
         self.timings = {}
         self.last_auto_exposure = None  # stats of the last DENSITY pass (diagnostic)
+        self.last_auto_wb = None        # GRAY_BALANCE auto WB diagnostics (Tier 2, opt-in)
+        self.last_auto_contrast = None  # auto CONTRAST k diagnostics (Tier 2, opt-in)
+        # Optional face input for the NegaAeParam model (bank 1): an (H, W) bool
+        # mask on the rendered grid, or normalised (x0, y0, x1, y1) boxes.
+        self.ae_face_mask = None
+        self.ae_face_boxes = None
 
         method = scanner_params.method
         if method not in ("frontier_sp3000", "frontier_sp500"):
@@ -219,13 +225,47 @@ class FrontierScanningStage:
         # DENSITY auto-exposure on the 12-bit bus (1/512 D/code [CODE]; the code <-> density
         # anchor is [ESTIMATE], see model/frontier_auto_exposure.py).
         ae_on = bool(getattr(self._fr, "auto_exposure", False))
+        # Tier 2 auto-setup (each opt-in, off by default; evidence.md V28-V30). They read
+        # the stock-balanced post-FILM_END hub (512 + fe_G + d*512, [ESTIMATE] mapping).
+        if bool(getattr(self._fr, "auto_wb", False)):
+            # GRAY_BALANCE: NegaAwbParam.dat model -> (dR, 0, dB) codes, before DENSITY [CODE].
+            from spektrafilm.model.frontier_auto_wb import apply_gray_balance, auto_wb_codes
+            self.last_auto_wb = auto_wb_codes(d, self.stock_reference.d_mid, self.base_density)
+            d = apply_gray_balance(d, (self.last_auto_wb["dR"], 0, self.last_auto_wb["dB"]))
+        else:
+            self.last_auto_wb = None
         if ae_on:
             from spektrafilm.model.frontier_auto_exposure import (
                 DEFAULT_AE_CORRECTION, auto_exposure_density,
             )
-            d, self.last_auto_exposure = auto_exposure_density(
-                d, self.stock_reference.d_mid,
-                c=getattr(self._fr, "ae_correction", DEFAULT_AE_CORRECTION))
+            c = getattr(self._fr, "ae_correction", DEFAULT_AE_CORRECTION)
+            model = None
+            if bool(getattr(self._fr, "auto_exposure_model", False)):
+                # 52-feature NegaAeParam.dat model sets C [CODE]; replaces ae_correction.
+                from spektrafilm.model.frontier_ae_model import auto_exposure_c
+                model = auto_exposure_c(d, self.stock_reference.d_mid, self.base_density,
+                                        face_mask=self.ae_face_mask, face_boxes=self.ae_face_boxes)
+                c = model["C"]
+            d, self.last_auto_exposure = auto_exposure_density(d, self.stock_reference.d_mid, c=c)
+            self.last_auto_exposure["c_source"] = "model" if model is not None else "manual"
+            if model is not None:
+                self.last_auto_exposure["model"] = model
+        else:
+            self.last_auto_exposure = None
+        k_auto = None
+        if bool(getattr(self._fr, "auto_contrast", False)):
+            # CONTRAST k from the pre-CONTRAST luma P97 - P3 span [CODE] FUN_100551d8;
+            # DENSITY is a uniform shift so measuring after it does not change k.
+            from spektrafilm.model.frontier_auto_setup import (
+                DEFAULT_AUTO_CONTRAST_COVERAGE, auto_contrast_k, hub_analysis_image, load_contrast_table,
+            )
+            self.last_auto_contrast = auto_contrast_k(
+                hub_analysis_image(d, self.stock_reference.d_mid, self.base_density),
+                load_contrast_table(),
+                getattr(self._fr, "auto_contrast_coverage", DEFAULT_AUTO_CONTRAST_COVERAGE))
+            k_auto = self.last_auto_contrast["k"]
+        else:
+            self.last_auto_contrast = None
         # DCMY 12-bit key offsets (10000/4296 codes/unit at 1/512 D/code), before contrast
         # ([CODE] scale and sign; click -> unit V19 is [ESTIMATE]).
         dcmy = tuple(getattr(self._fr, "dcmy_keys", (0.0, 0.0, 0.0)))
@@ -233,6 +273,10 @@ class FrontierScanningStage:
             from spektrafilm.model.frontier_vm import apply_dcmy_keys
             d = apply_dcmy_keys(d, dcmy, negative=True)
         log_e = apply_gradation(d, self.render_profile, self._fr.contrast, self.stock_reference)
+        if k_auto is not None and k_auto != 1000:
+            # CONTRAST y = 512 + (k/1000)(x - 512) [CODE]; pivot 512 <-> log_e 0 (d = d_mid),
+            # applied on top of the contrast preset slope [ESTIMATE composition].
+            log_e = np.asarray(log_e) * (k_auto / 1000.0)
         log_e = apply_user_offsets(log_e, self._fr.density_offset, self._fr.brightness_offset)
         if ae_on:
             # RANGE_ADJ (512 + 0.875 (x - 512)) then 12TO10 = clamp(x, 0, 1023), after
