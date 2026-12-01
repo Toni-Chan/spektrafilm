@@ -45,6 +45,7 @@ def test_constants_match_spec():
     assert ae.AE_C_SCALE == pytest.approx(4.0448)
     assert (ae.AE_C_MIN, ae.AE_C_MAX) == (-100.0, 100.0)
     assert (ae.CODE_MAX_12, ae.CODE_MAX_10) == (4095, 1023)
+    assert ae.PRE_AE_ANCHOR == 2048
     np.testing.assert_allclose(ae.AE_LUMA_WEIGHTS * 128, [40, 48, 40])
     assert ae.AE_LUMA_WEIGHTS.sum() == pytest.approx(1.0)
 
@@ -99,12 +100,27 @@ def test_luma_mean_uses_documented_weights():
 # ---------------------------------------------------------------- density-domain stage: mean-centering
 
 @pytest.mark.unit
-def test_code_density_mapping_is_anchored_at_pivot_and_invertible():
+def test_code_density_mapping_anchors_and_invertibility():
     dpc = fv.key_steps().density_per_code_d
-    np.testing.assert_allclose(ae.density_to_codes(D_MID, D_MID), [512, 512, 512])
-    np.testing.assert_allclose(ae.density_to_codes(D_MID + 100 * dpc, D_MID), [612, 612, 612])
-    codes = np.array([[100.0, 512.0, 2000.0]])
-    np.testing.assert_allclose(ae.density_to_codes(ae.codes_to_density(codes, D_MID), D_MID), codes)
+    # pre-DENSITY default is mid-12-bit 2048 [ESTIMATE]
+    np.testing.assert_allclose(ae.density_to_codes(D_MID, D_MID), [2048, 2048, 2048])
+    np.testing.assert_allclose(ae.density_to_codes(D_MID + 100 * dpc, D_MID), [2148, 2148, 2148])
+    # post-DENSITY / 12TO10 pivot is 512 [CODE]
+    np.testing.assert_allclose(ae.density_to_codes(D_MID, D_MID, anchor=ae.AE_PIVOT), [512, 512, 512])
+    np.testing.assert_allclose(ae.density_to_codes(D_MID + 100 * dpc, D_MID, anchor=ae.AE_PIVOT), [612, 612, 612])
+    # invertibility only holds when both sides share an anchor and nothing clips
+    for anchor in (ae.PRE_AE_ANCHOR, ae.AE_PIVOT, 1000.0):
+        codes = np.array([[100.0, float(anchor), 2000.0]])
+        dens = ae.codes_to_density(codes, D_MID, anchor=anchor)
+        np.testing.assert_allclose(ae.density_to_codes(dens, D_MID, anchor=anchor), codes)
+        np.testing.assert_allclose(
+            ae.codes_to_density(ae.density_to_codes(D_MID, D_MID, anchor=anchor), D_MID, anchor=anchor),
+            D_MID,
+        )
+    # mismatched anchors are not inverses
+    with_pre = ae.density_to_codes(D_MID, D_MID)  # 2048
+    back = ae.codes_to_density(with_pre, D_MID)   # default post-AE 512
+    assert not np.allclose(back, D_MID)
 
 
 @pytest.mark.unit
@@ -114,8 +130,10 @@ def test_mean_centering_on_dark_and_bright_frames(offset):
     out, st = ae.auto_exposure_density(d, D_MID, c=0.0)
     assert isinstance(out, InstrumentDensity) and out.base_removed
     # after DENSITY the frame's luminance mean sits at 512 - 38 = 474 (no clipping here)
-    assert ae.luma_mean_code(ae.density_to_codes(out, D_MID)) == pytest.approx(474.0, abs=1e-6)
+    post = ae.density_to_codes(out, D_MID, anchor=ae.AE_PIVOT)
+    assert ae.luma_mean_code(post) == pytest.approx(474.0, abs=1e-6)
     assert st["f34"] == pytest.approx(ae.luma_mean_code(ae.density_to_codes(d, D_MID)))
+    assert st["pre_ae_anchor"] == ae.PRE_AE_ANCHOR
     assert st["density_code"] == pytest.approx(st["f34"] + 38)
     assert st["shift_codes"] == pytest.approx(474.0 - st["f34"])
     # uniform shift on all three channels, equal to shift * density_per_code
@@ -131,7 +149,8 @@ def test_c_shifts_the_target_mean_and_clamps():
     for c, target in [(10, 474 - 40), (-10, 474 + 40), (100, 474 - 404), (-100, 474 + 404),
                       (500, 474 - 404), (-500, 474 + 404)]:
         out, _ = ae.auto_exposure_density(d, D_MID, c=c)
-        assert ae.luma_mean_code(ae.density_to_codes(out, D_MID)) == pytest.approx(target, abs=1e-6)
+        post = ae.density_to_codes(out, D_MID, anchor=ae.AE_PIVOT)
+        assert ae.luma_mean_code(post) == pytest.approx(target, abs=1e-6)
 
 
 @pytest.mark.unit
@@ -139,7 +158,10 @@ def test_already_centered_frame_is_unchanged():
     dpc = fv.key_steps().density_per_code_d
     d = InstrumentDensity(np.broadcast_to(D_MID - 38 * dpc, (4, 4, 3)).copy(), base_removed=True)
     out, st = ae.auto_exposure_density(d, D_MID)
-    assert st["shift_codes"] == pytest.approx(0.0, abs=1e-9)
+    # Density is already at the C=0 target, so it is unchanged. The pre-AE
+    # codes sit at 2048-38=2010, so DENSITY still shifts by 512-2048=-1536
+    # onto the post-AE 512 pivot; the two anchors cancel.
+    assert st["shift_codes"] == pytest.approx(ae.AE_PIVOT - ae.PRE_AE_ANCHOR, abs=1e-9)
     np.testing.assert_allclose(out, d, atol=1e-12)
 
 
@@ -148,8 +170,9 @@ def test_density_per_code_scale_is_overridable():
     d = _dens(0.5)
     a, sa = ae.auto_exposure_density(d, D_MID, density_per_code=1 / 1024)
     assert sa["density_per_code"] == pytest.approx(1 / 1024)
-    codes = ae.density_to_codes(a, D_MID, 1 / 1024)
+    codes = ae.density_to_codes(a, D_MID, 1 / 1024, anchor=ae.AE_PIVOT)
     assert ae.luma_mean_code(codes) == pytest.approx(474.0, abs=1e-6)
+    assert sa["pre_clip_low_frac"] == 0.0
 
 
 @pytest.mark.unit
@@ -162,6 +185,52 @@ def test_12to10_on_log_exposure_clamps_codes_0_to_1023():
     np.testing.assert_allclose(out[0], lo)
     np.testing.assert_allclose(out[2], hi)
     np.testing.assert_allclose(out[1], 0.0)  # mid-grey (code 512) untouched
+
+
+@pytest.mark.unit
+def test_underexposed_shadows_keep_separation_at_firmware_scale():
+    """Shadows 0.8–1.2 D below d_mid at dpc=1/1024 must not flatten.
+
+    Anchoring d_mid at 512 before DENSITY left only 0.50 D of headroom, so
+    those shadows clipped to code 0 and were then lifted into a flat grey
+    plateau. The pre-AE mid-12-bit anchor (2048) keeps them above 0; the
+    DENSITY shift then preserves their relative separation.
+    """
+    dpc = 1 / 1024
+    # Whole frame ~1.0 D below d_mid (underexposed), plus a shadow column
+    # ramping 0.8…1.2 D below d_mid so the mean stays dark enough that the
+    # post-DENSITY / 12TO10 window still has room below 474.
+    mid = np.broadcast_to(D_MID - 1.0, (8, 8, 3)).copy()
+    depths = np.linspace(0.8, 1.2, 8)
+    shadows = D_MID - depths[:, None]
+    mid[:, 0, :] = shadows
+    d = InstrumentDensity(mid, base_removed=True)
+
+    pre = ae.density_to_codes(d, D_MID, dpc, clip=False)
+    assert pre.min() > 0
+    np.testing.assert_allclose(pre[:, 0, :].min(), 2048 - 1.2 * 1024, atol=0.5)
+
+    out, st = ae.auto_exposure_density(d, D_MID, c=0.0, density_per_code=dpc)
+    assert st["pre_clip_low_frac"] == 0.0 and st["pre_clip_high_frac"] == 0.0
+    assert st["pre_ae_anchor"] == 2048
+    assert st["post_12to10_low_frac"] == 0.0
+
+    # uniform density shift: the 0.4 D shadow ramp is preserved, not flattened
+    in_level = shadows.mean(axis=1)
+    out_level = np.asarray(out)[:, 0, :].mean(axis=1)
+    np.testing.assert_allclose(np.diff(out_level), np.diff(in_level), atol=1e-12)
+    assert np.ptp(out_level) == pytest.approx(0.4, abs=1e-12)
+    # and it is not a single plateau (the old 512-anchor bug)
+    assert len(np.unique(np.round(out_level, 10))) == 8
+
+    post = ae.density_to_codes(out, D_MID, dpc, anchor=ae.AE_PIVOT, clip=False)
+    post_sh = post[:, 0, :].mean(axis=1)
+    assert post_sh.min() > 0 and post_sh.max() < 1023
+    assert np.ptp(post_sh) == pytest.approx(0.4 * 1024, abs=1e-6)
+
+    # the old 512-anchor encoding would have clipped this ramp to 0
+    old_pre = ae.density_to_codes(d, D_MID, dpc, anchor=ae.AE_PIVOT, clip=False)
+    assert old_pre[:, 0, :].max() < 0
 
 
 # ---------------------------------------------------------------- schema / pipeline / GUI wiring

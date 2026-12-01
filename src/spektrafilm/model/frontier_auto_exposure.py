@@ -44,18 +44,34 @@ Mapping to ``spektrafilm``'s representation (all **[ESTIMATE]**, shared with
   base-removed, matrixed instrument density ``d`` (the ``INSTRUMENT_DENSITY``
   tap), increasing with density as DCMY already assumes::
 
-      code = 512 + (d - d_mid) / density_per_code
+      code = anchor + (d - d_mid) / density_per_code
 
-  The stock's mid-grey density ``d_mid`` (``StockReference``) is anchored at the
-  ``512`` pivot (neutral-axis PD code of an 18 % grey in our pipeline is
-  ~503). ``density_per_code`` defaults to ``key_steps().density_per_code_d``
-  (0.0067 D/code, the same estimate DCMY uses). The firmware log table in
+  Two anchors are used, because 512 is not mid-scale of the 12-bit bus:
+
+  * Pre-``DENSITY`` (``density_to_codes`` default): ``anchor = PRE_AE_ANCHOR``
+    = 2048 (mid-12-bit). **[ESTIMATE]**. The 12-bit bus is ``0..4095``; 512 is
+    only the post-``DENSITY`` midpoint of the 10-bit ``0..1023`` window
+    (``12TO10 = clamp(x, 0, 1023)``). Anchoring ``d_mid`` at 512 *before*
+    ``DENSITY`` left only 0.50 D of headroom at ``dpc = 1/1024``, so
+    underexposed shadows clipped to 0 and were then lifted into a flat grey
+    plateau. Mid-12-bit 2048 is an estimate (the ``dsp25.cbf`` log table covers
+    ~4 D; ``Setup12_10.dat`` uses a 256..2302 window; the raw ADC black point
+    is unproven). The ``DENSITY`` formula ``x + (512 - (f34 + 38 + corr))`` is
+    invariant to the pre-AE offset as long as ``x`` does not hit 0 or 4095
+    before the shift.
+  * Post-``DENSITY`` / ``12TO10`` (``codes_to_density`` default):
+    ``anchor = AE_PIVOT`` = 512. **[CODE]** pivot of the ``DENSITY`` and
+    ``12TO10`` stages. After a successful (unclipped) ``DENSITY`` pass, the
+    frame's luminance mean sits at 474 when ``C = 0``.
+
+  ``density_per_code`` defaults to ``key_steps().density_per_code_d`` (0.0067
+  D/code, the same estimate DCMY uses). The firmware log table in
   ``dsp25.cbf`` suggests 1/1024 D per code if its input is linear
   transmittance; that is not proven to be this bus, so it is only available as
   a keyword argument.
-* ``DENSITY`` therefore becomes a uniform density shift of
-  ``(512 - density_code) * density_per_code`` on R, G, B, applied before DCMY
-  and before the gradation (CONTRAST).
+* ``DENSITY`` therefore becomes a uniform density shift that lands post-AE
+  codes on the 512 pivot (``C = 0`` mean → 474), applied before DCMY and
+  before the gradation (CONTRAST).
 * ``12TO10`` is applied after the gradation and the operator offsets, where
   the codes are ``512 + log_e * gamma / (k * density_per_code)``, i.e.
   ``log_e`` clamped to ``[-512, +511] * density_per_code * k / gamma`` per
@@ -72,13 +88,16 @@ import numpy as np
 DEFAULT_AUTO_EXPOSURE = False
 DEFAULT_AE_CORRECTION = 0.0
 
-AE_PIVOT = 512                      # [CODE] DENSITY pivot (12-bit mid-scale)
+AE_PIVOT = 512                      # [CODE] post-DENSITY / 12TO10 pivot (not mid-12-bit)
 AE_BIAS = 38                        # [CODE] fixed bias below the pivot
 AE_C_SCALE = 512 * 0.0079           # [CODE] = 4.0448 codes per unit of C
 AE_C_MIN = -100.0                   # [CODE] clamp of the prototype model output
 AE_C_MAX = 100.0
 CODE_MAX_12 = 4095                  # 12-bit bus
 CODE_MAX_10 = 1023                  # 12TO10 clamp, [CODE] FUN_1005545c
+# [ESTIMATE] mid-12-bit headroom for the pre-DENSITY bus. 512 is only the
+# post-DENSITY midpoint of the 10-bit 0..1023 window; see module docstring.
+PRE_AE_ANCHOR = 2048
 
 # [ESTIMATE] f34 luma = HYPER_TONE's (40R + 48G + 40B) / 128, [CODE] weights
 # but only an assumption that the AE luminance plane uses the same mixer.
@@ -134,40 +153,92 @@ def _default_density_per_code() -> float:
     return float(key_steps().density_per_code_d)
 
 
-def density_to_codes(d, d_mid, density_per_code: float | None = None) -> np.ndarray:
-    """Base-removed instrument density -> 12-bit codes, clipped to [0, 4095] [ESTIMATE]."""
+def density_to_codes(d, d_mid, density_per_code: float | None = None, *,
+                    anchor: float | None = None, clip: bool = True) -> np.ndarray:
+    """Base-removed instrument density -> 12-bit codes [ESTIMATE].
+
+    ``code = anchor + (d - d_mid) / density_per_code``. By default this is
+    then clipped to ``[0, 4095]`` (the 12-bit bus); pass ``clip=False`` to
+    inspect unclamped values.
+
+    The default ``anchor`` is ``PRE_AE_ANCHOR`` (2048, mid-12-bit): the
+    pre-``DENSITY`` bus, an **[ESTIMATE]** chosen so underexposed shadows
+    keep headroom above 0 (anchoring ``d_mid`` at 512 before ``DENSITY``
+    left only 0.50 D of room at ``dpc = 1/1024`` and lifted a clipped
+    black floor into a flat grey plateau). 512 is **[CODE]** as the
+    post-``DENSITY`` / ``12TO10`` pivot, not as a pre-AE black-to-mid
+    window. To read post-``DENSITY`` codes from a density image, pass
+    ``anchor=AE_PIVOT``. Invertibility against :func:`codes_to_density`
+    holds only when both sides use the same anchor and nothing was clipped.
+    """
     dpc = _default_density_per_code() if density_per_code is None else float(density_per_code)
-    codes = AE_PIVOT + (np.asarray(d, dtype=np.float64) - np.asarray(d_mid, dtype=np.float64)) / dpc
-    return np.clip(codes, 0.0, CODE_MAX_12)
+    if anchor is None:
+        anchor = PRE_AE_ANCHOR
+    codes = float(anchor) + (np.asarray(d, dtype=np.float64) - np.asarray(d_mid, dtype=np.float64)) / dpc
+    return np.clip(codes, 0.0, CODE_MAX_12) if clip else codes
 
 
-def codes_to_density(codes, d_mid, density_per_code: float | None = None) -> np.ndarray:
-    """Inverse of :func:`density_to_codes` (without the clip) [ESTIMATE]."""
+def codes_to_density(codes, d_mid, density_per_code: float | None = None, *,
+                     anchor: float | None = None) -> np.ndarray:
+    """Inverse of :func:`density_to_codes` (no clip) [ESTIMATE].
+
+    ``d = d_mid + (code - anchor) * density_per_code``.
+
+    The default ``anchor`` is ``AE_PIVOT`` (512), the **[CODE]**
+    post-``DENSITY`` / ``12TO10`` pivot. To invert a pre-``DENSITY``
+    encoding, pass ``anchor=PRE_AE_ANCHOR`` (or the anchor that was used).
+    """
     dpc = _default_density_per_code() if density_per_code is None else float(density_per_code)
-    return np.asarray(d_mid, dtype=np.float64) + (np.asarray(codes, dtype=np.float64) - AE_PIVOT) * dpc
+    if anchor is None:
+        anchor = AE_PIVOT
+    return np.asarray(d_mid, dtype=np.float64) + (np.asarray(codes, dtype=np.float64) - float(anchor)) * dpc
 
 
-def auto_exposure_density(d, d_mid, c: float = 0.0, density_per_code: float | None = None):
+def auto_exposure_density(d, d_mid, c: float = 0.0, density_per_code: float | None = None, *,
+                          pre_ae_anchor: float | None = None):
     """Apply ``DENSITY`` to a base-removed instrument-density image.
+
+    Pre-``DENSITY`` codes use ``pre_ae_anchor`` (default ``PRE_AE_ANCHOR`` =
+    2048, **[ESTIMATE]** mid-12-bit headroom). After the **[CODE]** shift
+    ``y = clamp(x + (512 - density_code), 0, 4095)``, codes are converted
+    back to density on the post-``DENSITY`` pivot ``AE_PIVOT`` = 512.
 
     Returns ``(d_out, stats)``. ``d_out`` keeps the input's type
     (``InstrumentDensity`` and its ``base_removed`` flag). ``stats`` holds
-    ``f34``, ``density_code``, ``shift_codes`` and ``density_per_code``.
+    ``f34``, ``density_code``, ``shift_codes``, ``density_per_code``,
+    ``pre_ae_anchor``, and pre- / post-shift clip fractions.
     """
     dpc = _default_density_per_code() if density_per_code is None else float(density_per_code)
-    codes = density_to_codes(d, d_mid, dpc)
+    anchor = PRE_AE_ANCHOR if pre_ae_anchor is None else float(pre_ae_anchor)
+    raw = density_to_codes(d, d_mid, dpc, anchor=anchor, clip=False)
+    codes = np.clip(raw, 0.0, CODE_MAX_12)
     f34 = luma_mean_code(codes)
     shift = density_shift_codes(f34, c)
-    out = codes_to_density(apply_density(codes, shift), d_mid, dpc)
+    # The [CODE] DENSITY addend is `shift`. Re-anchoring pre-AE 2048 -> post-AE
+    # 512 adds (anchor - AE_PIVOT) codes, so the net density change (no clip) is
+    # (shift + anchor - 512) * dpc. For a mid-grey frame with C=0 that net is
+    # -38 codes, same as when both sides used 512.
+    effective_shift = shift + (anchor - AE_PIVOT)
+    post = apply_density(codes, shift)
+    out = codes_to_density(post, d_mid, dpc, anchor=AE_PIVOT)
     if hasattr(d, "base_removed"):
         out = type(d)(out, base_removed=d.base_removed)
+    n = raw.size
     stats = {
         "f34": f34,
         "density_code": density_code(f34, c),
         "shift_codes": shift,
-        "shift_density": shift * dpc,
+        "effective_shift_codes": effective_shift,
+        "shift_density": effective_shift * dpc,
         "c": clamp_ae_correction(c),
         "density_per_code": dpc,
+        "pre_ae_anchor": anchor,
+        "pre_clip_low_frac": float(np.mean(raw < 0.0)) if n else 0.0,
+        "pre_clip_high_frac": float(np.mean(raw > CODE_MAX_12)) if n else 0.0,
+        "post_clip_low_frac": float(np.mean(post <= 0.0)) if n else 0.0,
+        "post_clip_high_frac": float(np.mean(post >= CODE_MAX_12)) if n else 0.0,
+        "post_12to10_low_frac": float(np.mean(post <= 0.0)) if n else 0.0,
+        "post_12to10_high_frac": float(np.mean(post >= CODE_MAX_10)) if n else 0.0,
     }
     return out, stats
 
