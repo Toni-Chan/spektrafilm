@@ -168,7 +168,9 @@ class SimulationPipeline:
                     frontier_dcmy_keys=None,
                     frontier_look_domain=None,
                     frontier_stdtone_strength=None,
-                    frontier_tone_adjust=None,):
+                    frontier_tone_adjust=None,
+                    frontier_auto_exposure=None,
+                    frontier_ae_correction=None,):
         # Frontier render settings are read live by FrontierScanningStage, so
         # changing them never rebuilds the capture LUT.
         if frontier_density_offset is not None:
@@ -191,6 +193,10 @@ class SimulationPipeline:
             self.scanner.frontier.stdtone_strength = float(frontier_stdtone_strength)
         if frontier_tone_adjust is not None:
             self.scanner.frontier.tone_adjust = frontier_tone_adjust
+        if frontier_auto_exposure is not None:
+            self.scanner.frontier.auto_exposure = bool(frontier_auto_exposure)
+        if frontier_ae_correction is not None:
+            self.scanner.frontier.ae_correction = float(frontier_ae_correction)
         invalidates_print_balance_reference = False
         if exposure_compensation_ev is not None:
             self.camera.exposure_compensation_ev = exposure_compensation_ev

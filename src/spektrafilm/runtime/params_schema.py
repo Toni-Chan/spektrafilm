@@ -131,6 +131,14 @@ class FrontierParams:
     # Optional DCMY C/M/Y key units, applied before contrast as 12-bit offsets
     # scaled by 10000/4296 and sign-negated for negatives. (0,0,0) is a no-op.
     dcmy_keys: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    # Optional Frontier ``DENSITY`` auto-exposure (the scanner's per-frame
+    # exposure stage, not ``camera.auto_exposure``): shifts all channels so the
+    # frame's luminance mean lands at 512 - 38 = 474 on the 12-bit bus, before
+    # DCMY / contrast, then clamps 12TO10 to [0, 1023]. Off by default (output
+    # unchanged). ``ae_correction`` is the prototype-model C in [-100, 100];
+    # 0 = mean-centering only (no NegaAeParam.dat model). See evidence.md V26.
+    auto_exposure: bool = False
+    ae_correction: float = 0.0
     seed: int | None = None
 
 

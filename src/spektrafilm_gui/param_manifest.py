@@ -684,6 +684,18 @@ FRONTIER_MANIFEST = GroupManifest(
                           "±key·10000/4296 codes (sign negated for negatives). [CODE] FdiaSetup.dll FUN_1000251c / "
                           "FUN_10004444 / FUN_100048f0. Click-to-key-unit and 12-bit polarity are estimate placeholders. "
                           "(0,0,0) is off."),
+        ParamSpec(f"{_FR}.auto_exposure", tier="basic",
+                  tooltip="Frontier DENSITY auto-exposure (the scanner's per-frame exposure stage, not the "
+                          "camera auto exposure): shifts R, G, B uniformly so the frame's luminance mean lands at "
+                          "512 - 38 = 474 on the 12-bit bus, before DCMY and contrast, then 12TO10 = "
+                          "clamp(x, 0, 1023). [CODE] FdiaSetup.dll DENSITY formula, pivot 512, bias 38. "
+                          "[ESTIMATE] code-to-density scale (0.0067 D/code, same as DCMY), luma mixer, and the "
+                          "mid-grey anchor. Off by default (output unchanged). See evidence.md V26."),
+        ParamSpec(f"{_FR}.ae_correction", tier="basic", min=-100, max=100, step=1, decimals=0,
+                  tooltip="Auto-exposure model correction C in [-100, 100] (density_code = mean + 38 + "
+                          "round(4.0448 C)). 0 = mean-centering only. The trained NegaAeParam.dat model is not "
+                          "implemented; it would emit C ~ +9 at its feature means. Used only when "
+                          "auto_exposure is on."),
     ),
 )
 

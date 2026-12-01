@@ -98,6 +98,7 @@ class FrontierScanningStage:
         self._resize_service = resize_service
         self._debug = debug_params
         self.timings = {}
+        self.last_auto_exposure = None  # stats of the last DENSITY pass (diagnostic)
 
         method = scanner_params.method
         if method not in ("frontier_sp3000", "frontier_sp500"):
@@ -211,6 +212,16 @@ class FrontierScanningStage:
         )
         if not isinstance(d, InstrumentDensity):
             d = InstrumentDensity(d, base_removed=True)  # tap contract: injected density is base-removed
+        # DENSITY auto-exposure on the 12-bit bus, first in the chain ([CODE] formula; the
+        # code <-> density mapping is [ESTIMATE], see model/frontier_auto_exposure.py).
+        ae_on = bool(getattr(self._fr, "auto_exposure", False))
+        if ae_on:
+            from spektrafilm.model.frontier_auto_exposure import (
+                DEFAULT_AE_CORRECTION, auto_exposure_density,
+            )
+            d, self.last_auto_exposure = auto_exposure_density(
+                d, self.stock_reference.d_mid,
+                c=getattr(self._fr, "ae_correction", DEFAULT_AE_CORRECTION))
         # DCMY 12-bit key offsets, before contrast ([CODE] scale and sign; polarity [ESTIMATE]).
         dcmy = tuple(getattr(self._fr, "dcmy_keys", (0.0, 0.0, 0.0)))
         if any(dcmy):
@@ -218,6 +229,13 @@ class FrontierScanningStage:
             d = apply_dcmy_keys(d, dcmy, negative=True)
         log_e = apply_gradation(d, self.render_profile, self._fr.contrast, self.stock_reference)
         log_e = apply_user_offsets(log_e, self._fr.density_offset, self._fr.brightness_offset)
+        if ae_on:
+            # 12TO10 = clamp(x, 0, 1023) on the AE path ([CODE] FUN_1005545c), after DCMY/CONTRAST.
+            from spektrafilm.model.frontier_auto_exposure import clamp_12to10_log_exposure
+            from spektrafilm.model.frontier_render import contrast_slope
+            log_e = clamp_12to10_log_exposure(
+                log_e, self.stock_reference.gamma,
+                contrast_slope(self.render_profile, self._fr.contrast))
         if self._fr.hyper_tone and self._spatial_on() and np.ndim(log_e) == 3:
             from spektrafilm.model.frontier_local_tone import hyper_tone
             log_e = hyper_tone(np.asarray(log_e), self._fr.hyper_tone)
