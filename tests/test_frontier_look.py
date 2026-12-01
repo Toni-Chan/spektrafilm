@@ -97,12 +97,14 @@ def test_apply_dcmy_keys_noop_and_offset():
     d = InstrumentDensity(np.array([[0.5, 0.4, 0.3]]), base_removed=True)
     out = fv.apply_dcmy_keys(d, (0.0, 0.0, 0.0))
     assert out is d or np.array_equal(out, d)
-    # polarity [ESTIMATE]: codes increase with our density; a0 is added as density
-    # a0_R = -1 * 10000/4296; d' = d + a0 * density_per_code
+    # hub = negative density (higher code = brighter print); a0 is added as density
+    # a0_R = -1 * 10000/4296 codes; d' = d + a0 * (1/512 D/code)
     ks = fv.key_steps()
     got = fv.apply_dcmy_keys(d, (1.0, 0.0, 0.0), negative=True)
     assert got.base_removed
     expected = 0.5 + (-10000 / 4296) * ks.density_per_code_d
+    assert ks.density_per_code_d == 1 / 512
+    np.testing.assert_allclose(expected, 0.5 - 0.0045461, atol=1e-6)
     np.testing.assert_allclose(got[0, 0], expected)
     np.testing.assert_allclose(got[0, 1], 0.4)
 

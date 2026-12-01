@@ -44,9 +44,13 @@ def test_every_entry_has_provenance_and_source():
         assert pr["label"] in ALLOWED_LABELS and pr["source"]
         if pr["label"] == "official":
             assert pr["locator"], e
-    # user-supplied and derived scales stay estimate placeholders
-    for k in ("density_click_D", "density_per_code_D", "cmy_click_D"):
+    # user-supplied click scales stay estimate placeholders
+    for k in ("density_click_D", "cmy_click_D"):
         assert d["key_steps"][k]["provenance"]["label"] == "estimate"
+    # the 12-bit hub scale 1/512 D/code is [CODE] (FdiaSetup FUN_1004d9c8, ScanMain Abso = 512)
+    dpc = d["key_steps"]["density_per_code_D"]
+    assert dpc["provenance"]["label"] == "official" and dpc["value"] == 1 / 512
+    assert "FUN_1004d9c8" in dpc["provenance"]["locator"]
     assert d["input_matrices"]["sp500_mean_3units"]["provenance"]["label"] == "estimate"
     # channel order is flagged as an assumption on every matrix
     for e in d["input_matrices"].values():
@@ -87,9 +91,12 @@ def test_key_steps():
     ks = fv.key_steps()
     assert (ks.codes_per_density_click, ks.codes_per_cmy_click) == (15, 8)
     assert ks.density_click_d == pytest.approx(0.10)
-    assert ks.density_per_code_d == pytest.approx(0.10 / 15)
+    assert ks.density_per_code_d == 1 / 512  # [CODE], replaces the refuted 0.10/15 placeholder
     assert ks.cmy_click_d == pytest.approx(0.05)
     assert ks.codes_per_key_unit == pytest.approx(10000 / 4296)
+    # one DCMY key unit = 10000/4296 codes ~ 0.00455 D at 1/512 D/code
+    assert ks.codes_per_key_unit * ks.density_per_code_d == pytest.approx(0.004546, abs=1e-6)
+    np.testing.assert_allclose(fv.dcmy_keys_to_code_offset(1, 0, -1), [-10000 / 4296, 0, 10000 / 4296])
     off, stops = fv.key_clicks_to_offsets(c=2, m=-1, y=0, d=3)
     np.testing.assert_allclose(off, (0.10, -0.05, 0.0))
     assert stops == pytest.approx(-1.0)  # D+3 = one stop denser (darker)

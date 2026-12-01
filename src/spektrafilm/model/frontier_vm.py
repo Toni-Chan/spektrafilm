@@ -11,10 +11,13 @@ Contents:
   post-matrix gains (stage ``INPUT_1DLUT_2``, 1135/1078/914 / 1024). Channel
   order R, G, B is an assumption (user decision), not stated in the file.
 * Key-step scale constants (Condition Setup manual 4.3.5, corrch-sys.dat;
-  density per click from a user statement).
-* DCMY key-unit to 12-bit code scale 10000/4296 and negative sign, from
-  FdiaSetup.dll ([CODE] FUN_1000251c / FUN_10004444 / FUN_100048f0).
-  Click-to-key-unit mapping is an estimate placeholder.
+  density per click from a user statement) and the 12-bit hub scale
+  1/512 D per code for negatives ([CODE] FdiaSetup FUN_1004d9c8
+  ``10^(code/512)``, ScanMain ``Abso = 512``; reversal 1/256).
+* DCMY key-unit to 12-bit code scale 10000/4296 (~2.3277 codes, ~0.00455 D
+  at 1/512 D/code) and negative sign, from FdiaSetup.dll ([CODE]
+  FUN_1000251c / FUN_10004444 / FUN_100048f0). Click-to-key-unit mapping
+  (V19) is an [ESTIMATE] placeholder.
 * The ``FS3D_PD2Srgb`` 33^3 output LUT (PD print codes -> sRGB).
 """
 from __future__ import annotations
@@ -118,7 +121,7 @@ class KeySteps:
     codes_per_density_click: int
     codes_per_cmy_click: int
     density_click_d: float    # estimate placeholder (user statement)
-    density_per_code_d: float  # estimate placeholder (derived)
+    density_per_code_d: float  # [CODE] 1/512 D per 12-bit hub code (negative)
     cmy_click_d: float        # estimate placeholder
     codes_per_key_unit: float  # [CODE] 10000/4296 for negative
 
@@ -163,9 +166,12 @@ def dcmy_keys_to_code_offset(c: float = 0, m: float = 0, y: float = 0, *, negati
     """DCMY key units -> 12-bit code offsets (R, G, B).
 
     [CODE] FdiaSetup.dll FUN_1000251c: ``a0 = v * 10000 / K`` with
-    K = 4296 for Scnrng (FUN_10004444). FUN_100048f0 negates ``v`` for
-    negatives (and monochrome negatives). Channel pairing C->R, M->G, Y->B
-    is the same assumption as the rest of the model ([ESTIMATE]).
+    K = 4296 for Scnrng (FUN_10004444), i.e. ``10000/4296 ~ 2.3277`` codes
+    (``~0.00455 D`` at 1/512 D/code) per key unit. FUN_100048f0 negates
+    ``v`` for negatives (and monochrome negatives). Channels are R, G, B
+    ([CODE], V6); C->R, M->G, Y->B is the complementary pairing. The a0 is
+    kept as a float here; the COEF unit rounds its output half up
+    (``frontier_auto_exposure.evaluate_coef``).
     """
     ks = key_steps()
     sign = -1.0 if negative else 1.0
@@ -175,10 +181,10 @@ def dcmy_keys_to_code_offset(c: float = 0, m: float = 0, y: float = 0, *, negati
 def apply_dcmy_keys(density, keys, *, negative: bool = True, density_per_code: float | None = None):
     """Apply DCMY key units as a density offset *before* contrast.
 
-    Converts the [CODE] 12-bit offsets with the estimated density-per-code
-    scale, assuming 12-bit codes increase with our instrument density
-    (high code = brighter scene / print, same polarity as the FS3D_PD2Srgb
-    neutral axis). That polarity is an [ESTIMATE] placeholder.
+    Converts the [CODE] 12-bit offsets with the [CODE] 1/512 D/code hub
+    scale (V10). The hub carries negative density, so a higher code is a
+    denser negative and a brighter print, and codes increase with our
+    instrument density ([CODE] stage formulas; physical reading [ESTIMATE]).
 
     Default keys (0, 0, 0) are a no-op.
     """

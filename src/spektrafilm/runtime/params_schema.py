@@ -129,12 +129,14 @@ class FrontierParams:
     # frontier_look.DEFAULT_STDTONE_STRENGTH.
     stdtone_strength: float = 0.75
     # Optional DCMY C/M/Y key units, applied before contrast as 12-bit offsets
-    # scaled by 10000/4296 and sign-negated for negatives. (0,0,0) is a no-op.
+    # scaled by 10000/4296 (~0.00455 D at 1/512 D/code) and sign-negated for
+    # negatives. (0,0,0) is a no-op.
     dcmy_keys: tuple[float, float, float] = (0.0, 0.0, 0.0)
     # Optional Frontier ``DENSITY`` auto-exposure (the scanner's per-frame
     # exposure stage, not ``camera.auto_exposure``): shifts all channels so the
-    # frame's luminance mean lands at 512 - 38 = 474 on the 12-bit bus, before
-    # DCMY / contrast, then clamps 12TO10 to [0, 1023]. Off by default (output
+    # frame's (R+G+B)/3 luma mean lands at 512 - 38 = 474 on the 12-bit bus
+    # (1/512 D/code), before DCMY / contrast, then RANGE_ADJ (x 0.875 about
+    # 512) and 12TO10 = clamp [0, 1023]. Off by default (output
     # unchanged). ``ae_correction`` is the prototype-model C in [-100, 100];
     # 0 = mean-centering only (no NegaAeParam.dat model). See evidence.md V26.
     auto_exposure: bool = False

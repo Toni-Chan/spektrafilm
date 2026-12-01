@@ -175,12 +175,12 @@
       }
     },
     "density_per_code_D": {
-      "value": 0.006666666666666667,
+      "value": 0.001953125,
       "provenance": {
-        "label": "estimate",
-        "source": "derived: user's 0.10 D per density click / 15 codes per click",
-        "locator": "",
-        "notes": "estimate placeholder (~0.0067 D per 12-bit code)"
+        "label": "official",
+        "source": "FdiaSetup.dll (StgLayer Programs, IIPA V2_5_1_09) and ScanMain.exe disassembly",
+        "locator": "FdiaSetup FUN_1004d9c8: L = 10^(code / 512.0) (10.0 @0x10146560, 512.0 @0x10146558); NegaRefParam.dat +0x30 = 512 codes per D; ScanMain FUN_0045e3c0 / FUN_0045e410: Abso = 512 for negative and B&W, 256 for reversal",
+        "notes": "1/512 D per 12-bit hub code for negatives (reversal 1/256). Replaces the refuted 0.10/15 = 0.0067 D placeholder. Residual estimate: the byte-level ScanMain -> Fdia buffer hand-off and per-scan AdScale were not traced."
       }
     },
     "cmy_click_D": {

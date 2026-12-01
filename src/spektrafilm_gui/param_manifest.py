@@ -681,16 +681,17 @@ FRONTIER_MANIFEST = GroupManifest(
                           "the PS frame prefers lower). Not a Fujifilm value. See docs/frontier/evidence.md V24."),
         ParamSpec(f"{_FR}.dcmy_keys", tier="basic", step=1, decimals=1,
                   tooltip="Optional DCMY C, M, Y key units, applied before contrast as 12-bit offsets of "
-                          "±key·10000/4296 codes (sign negated for negatives). [CODE] FdiaSetup.dll FUN_1000251c / "
-                          "FUN_10004444 / FUN_100048f0. Click-to-key-unit and 12-bit polarity are estimate placeholders. "
+                          "±key·10000/4296 codes (~0.00455 D at 1/512 D/code; sign negated for negatives). [CODE] FdiaSetup.dll "
+                          "FUN_1000251c / FUN_10004444 / FUN_100048f0. Click-to-key-unit (V19) is an [ESTIMATE] placeholder. "
                           "(0,0,0) is off."),
         ParamSpec(f"{_FR}.auto_exposure", tier="basic",
                   tooltip="Frontier DENSITY auto-exposure (the scanner's per-frame exposure stage, not the "
                           "camera auto exposure): shifts R, G, B uniformly so the frame's luminance mean lands at "
-                          "512 - 38 = 474 on the 12-bit bus, before DCMY and contrast, then 12TO10 = "
-                          "clamp(x, 0, 1023). [CODE] FdiaSetup.dll DENSITY formula, pivot 512, bias 38. "
-                          "[ESTIMATE] code-to-density scale (0.0067 D/code, same as DCMY), luma mixer, and the "
-                          "mid-grey anchor. Off by default (output unchanged). See evidence.md V26."),
+                          "512 - 38 = 474 on the 12-bit bus, before DCMY and contrast, then RANGE_ADJ "
+                          "(512 + 0.875(x - 512)) and 12TO10 = clamp(x, 0, 1023), a ~2.29 D window. [CODE] "
+                          "FdiaSetup.dll DENSITY / RANGE_ADJ / 12TO10 formulas, pivot 512, bias 38, 1/512 D per code, "
+                          "(R+G+B)/3 luma. [ESTIMATE] the code-to-density anchor of the simulation. Off by default "
+                          "(output unchanged). See evidence.md V26, V27."),
         ParamSpec(f"{_FR}.ae_correction", tier="basic", min=-100, max=100, step=1, decimals=0,
                   tooltip="Auto-exposure model correction C in [-100, 100] (density_code = mean + 38 + "
                           "round(4.0448 C)). 0 = mean-centering only. The trained NegaAeParam.dat model is not "

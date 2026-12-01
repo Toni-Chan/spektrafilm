@@ -1,4 +1,4 @@
-"""Frontier DENSITY auto-exposure stage (C = 0 mean-centering, off by default)."""
+"""Frontier 12-bit bus: DENSITY (C = 0 mean-centering), RANGE_ADJ, 12TO10; off by default."""
 from dataclasses import fields
 
 import numpy as np
@@ -46,8 +46,11 @@ def test_constants_match_spec():
     assert (ae.AE_C_MIN, ae.AE_C_MAX) == (-100.0, 100.0)
     assert (ae.CODE_MAX_12, ae.CODE_MAX_10) == (4095, 1023)
     assert ae.PRE_AE_ANCHOR == 2048
-    np.testing.assert_allclose(ae.AE_LUMA_WEIGHTS * 128, [40, 48, 40])
+    # [CODE] f34 luma plane is (R + G + B) / 3, not HYPER_TONE's (40, 48, 40) / 128
+    np.testing.assert_allclose(ae.AE_LUMA_WEIGHTS, [1 / 3, 1 / 3, 1 / 3])
     assert ae.AE_LUMA_WEIGHTS.sum() == pytest.approx(1.0)
+    assert ae.RANGE_ADJ_GAIN == 0.875
+    assert ae.REVERSAL_12TO10_MAX == 896
 
 
 @pytest.mark.unit
@@ -87,10 +90,14 @@ def test_apply_density_and_12to10_clamps():
 
 
 @pytest.mark.unit
-def test_luma_mean_uses_documented_weights():
+def test_luma_mean_is_equal_weight_rgb_over_3():
     codes = np.zeros((4, 5, 3))
     codes[..., 0], codes[..., 1], codes[..., 2] = 1000.0, 2000.0, 3000.0
-    assert ae.luma_mean_code(codes) == pytest.approx((40 * 1000 + 48 * 2000 + 40 * 3000) / 128)
+    assert ae.luma_mean_code(codes) == pytest.approx((1000 + 2000 + 3000) / 3)
+    # green-heavy and red/blue-heavy pixels with equal R+G+B have equal luma
+    a = np.array([[[100.0, 700.0, 100.0]]])
+    b = np.array([[[400.0, 100.0, 400.0]]])
+    assert ae.luma_mean_code(a) == pytest.approx(ae.luma_mean_code(b)) == pytest.approx(300.0)
     grey = np.full((3, 3, 3), 700.0)
     assert ae.luma_mean_code(grey) == pytest.approx(700.0)
     with pytest.raises(ValueError):
@@ -145,7 +152,8 @@ def test_mean_centering_on_dark_and_bright_frames(offset):
 
 @pytest.mark.unit
 def test_c_shifts_the_target_mean_and_clamps():
-    d = _dens(0.2)
+    # 0.01 D noise = ~5 codes at 1/512 D/code, so C = +100 (target 70) does not clip at 0
+    d = _dens(0.2, noise=0.01)
     for c, target in [(10, 474 - 40), (-10, 474 + 40), (100, 474 - 404), (-100, 474 + 404),
                       (500, 474 - 404), (-500, 474 + 404)]:
         out, _ = ae.auto_exposure_density(d, D_MID, c=c)
@@ -176,15 +184,103 @@ def test_density_per_code_scale_is_overridable():
 
 
 @pytest.mark.unit
-def test_12to10_on_log_exposure_clamps_codes_0_to_1023():
-    gamma, k, dpc = np.array([0.5, 0.6, 0.7]), 1.2, fv.key_steps().density_per_code_d
-    lo = -512 * dpc * k / gamma
-    hi = 511 * dpc * k / gamma
+def test_range_adj_then_12to10_window_on_log_exposure():
+    gamma, dpc = np.array([0.5, 0.6, 0.7]), fv.key_steps().density_per_code_d
+    # post-CONTRAST code x = 512 + log_e*gamma/dpc; RANGE_ADJ 512 + 0.875(x-512) in [0, 1023]
+    lo = -512 / 0.875 * dpc / gamma
+    hi = 511 / 0.875 * dpc / gamma
     x = np.array([[-100.0, -100.0, -100.0], [0.0, 0.0, 0.0], [100.0, 100.0, 100.0]])
-    out = ae.clamp_12to10_log_exposure(x, gamma, k)
+    out, st = ae.clamp_12to10_log_exposure(x, gamma, return_stats=True)
     np.testing.assert_allclose(out[0], lo)
     np.testing.assert_allclose(out[2], hi)
     np.testing.assert_allclose(out[1], 0.0)  # mid-grey (code 512) untouched
+    assert st == {"low_frac": pytest.approx(1 / 3), "high_frac": pytest.approx(1 / 3)}
+    # inside the window the mapping is the identity (RANGE_ADJ sets the window only)
+    inner = np.linspace(0.9 * lo, 0.9 * hi, 7)
+    np.testing.assert_allclose(ae.clamp_12to10_log_exposure(inner, gamma), inner, atol=1e-12)
+
+
+@pytest.mark.unit
+def test_12to10_window_is_about_2_29_density_at_1_over_512():
+    assert fv.key_steps().density_per_code_d == 1 / 512
+    assert ae.twelve_to_ten_window_density() == pytest.approx(1024 / (512 * 0.875))
+    assert ae.twelve_to_ten_window_density() == pytest.approx(2.2857, abs=1e-4)
+    # negative density at G (gamma=1, log_e = d - d_mid): clip edges sit
+    # 512/0.875/512 = 1.143 D below and 511/0.875/512 above mid-grey
+    out = ae.clamp_12to10_log_exposure(np.array([-2.0, -1.14, 1.14, 2.0]), 1.0)
+    np.testing.assert_allclose(out, [-512 / 448, -1.14, 1.14, 511 / 448])
+
+
+@pytest.mark.unit
+def test_range_adj_formula_and_quantised_coef():
+    x = np.array([0.0, 512.0, 1024.0, 1170.0, 4095.0])
+    np.testing.assert_allclose(ae.apply_range_adj(x), 512 + 0.875 * (x - 512))
+    np.testing.assert_allclose(ae.apply_range_adj(x), 64 + 0.875 * x)  # a0 = 64, a1 = 0.875
+    np.testing.assert_allclose(ae.range_adj_inverse(ae.apply_range_adj(x)), x)
+    # integer COEF unit: trunc(a0 + a1 x + 0.5) -> round half up
+    q = ae.apply_range_adj(np.array([1.0, 3.0, 5.0]), quantize=True)  # 64.875, 66.625, 68.375
+    np.testing.assert_array_equal(q, [65, 67, 68])
+    # 64 + 0.875*4 = 67.5 rounds up to 68 (not banker's 68 vs 67.5->68 / 66.5->67)
+    np.testing.assert_array_equal(ae.apply_range_adj(np.array([4.0]), quantize=True), [68])
+    np.testing.assert_array_equal(ae.evaluate_coef(np.array([0.0, 1.0]), 66.5, 1.0), [67, 68])
+    np.testing.assert_array_equal(ae.evaluate_coef(np.array([-100.0, 5000.0]), 0.0, 1.0), [0, 4095])
+    np.testing.assert_array_equal(ae.evaluate_coef(np.array([2000.0]), 0.0, 1.0, bits=10), [1023])
+
+
+@pytest.mark.unit
+def test_round_half_up_not_half_even():
+    np.testing.assert_array_equal(ae.round_half_up([0.5, 1.5, 2.5, 2.49, -0.5]), [1, 2, 3, 2, 0])
+    np.testing.assert_array_equal(ae.apply_density(np.array([10.0, 11.0]), 0.5, quantize=True), [11, 12])
+    np.testing.assert_array_equal(ae.apply_density(np.array([0.0, 4095.0]), 10.0, quantize=True), [10, 4095])
+
+
+@pytest.mark.unit
+def test_contrast_coef_about_512():
+    x = np.array([0.0, 512.0, 1024.0])
+    np.testing.assert_allclose(ae.apply_contrast(x, 1.333), [0, 512, 512 + 1.333 * 512])  # clamped at 0
+    np.testing.assert_array_equal(ae.apply_contrast(x, 1.0, quantize=True), x)
+
+
+@pytest.mark.unit
+def test_reversal_range_adj_and_12to10_documented():
+    assert ae.DENSITY_PER_CODE_REVERSAL == 1 / 256
+    x = np.array([0.0, 300.0, 2304.0, 4095.0])
+    np.testing.assert_allclose(ae.apply_reversal_range_adj_12to10(x), [128, 228, 896, 896])
+
+
+@pytest.mark.unit
+def test_bus_scale_is_1_over_512_for_negatives():
+    assert ae.DENSITY_PER_CODE_NEGATIVE == 1 / 512 == 0.001953125
+    assert ae._default_density_per_code() == 1 / 512
+    # 512 codes = 1.0 D on the hub
+    np.testing.assert_allclose(ae.density_to_codes(D_MID + 1.0, D_MID, anchor=ae.AE_PIVOT), [1024] * 3)
+
+
+@pytest.mark.unit
+def test_runtime_stage_order_matches_template_t4():
+    assert ae.STAGE_NAMES == (
+        "FILM_END", "GRAY_BALANCE", "DENSITY", "DCMY", "CONTRAST", "RANGE_ADJ", "12TO10",
+        "HYPER_TONE", "MONOTONE", "STDTONE", "CHROMA", "COLOR3D", "FS3D_PD2Srgb",
+    )
+
+
+@pytest.mark.unit
+def test_film_end_convention_gives_same_result_and_no_preclip_when_underexposed():
+    """FILM_END puts the base near 512 (code = 512 + d/dpc). At 1/512 D/code an
+    underexposed frame (densities just above base) has no pre-AE clipping under
+    either convention, and DENSITY's output does not depend on the pre-AE offset."""
+    dpc = 1 / 512
+    rng = np.random.default_rng(5)
+    d_base_removed = np.abs(rng.normal(0.15, 0.08, (12, 10, 3)))  # ~3 stops under: just above base
+    d = InstrumentDensity(d_base_removed, base_removed=True)
+    film_end_anchor = 512 + float(np.mean(D_MID)) / dpc  # d = 0 -> ~512 for the mean channel
+    codes_fe = 512 + d_base_removed / dpc
+    assert codes_fe.min() >= 512 and codes_fe.max() < 4095
+    out_a, st_a = ae.auto_exposure_density(d, D_MID, density_per_code=dpc)
+    out_b, st_b = ae.auto_exposure_density(d, D_MID, density_per_code=dpc, pre_ae_anchor=film_end_anchor)
+    for st in (st_a, st_b):
+        assert st["pre_clip_low_frac"] == 0.0 and st["pre_clip_high_frac"] == 0.0
+    np.testing.assert_allclose(np.asarray(out_a), np.asarray(out_b), atol=1e-9)
 
 
 @pytest.mark.unit
@@ -292,6 +388,8 @@ def test_off_by_default_is_identity_and_never_touches_the_stage(monkeypatch):
 
     monkeypatch.setattr(ae, "auto_exposure_density", boom)
     monkeypatch.setattr(ae, "clamp_12to10_log_exposure", boom)
+    monkeypatch.setattr(ae, "apply_range_adj", boom)
+    monkeypatch.setattr(ae, "apply_12to10", boom)
     explicit = simulate(_scene(), _p(auto_exposure=False, ae_correction=0.0), digest_params_first=False)
     np.testing.assert_array_equal(base, explicit)
     # ae_correction is ignored while the stage is off
@@ -351,10 +449,30 @@ def test_stage_order_density_before_dcmy_before_contrast_before_12to10_before_lo
     spy(fv, "apply_dcmy_keys", "DCMY")
     spy(fr_mod, "apply_gradation", "CONTRAST")
     spy(fr_mod, "apply_user_offsets", "OFFSETS")
-    spy(ae, "clamp_12to10_log_exposure", "12TO10")
+    spy(ae, "apply_range_adj", "RANGE_ADJ")
+    spy(ae, "apply_12to10", "12TO10")
     spy(fl, "apply_preference_look", "LOOK")  # HYPER_TONE -> MONOTONE -> STDTONE -> CHROMA -> COLOR3D
     simulate(_scene(), _p(auto_exposure=True, dcmy_keys=(4.0, 0.0, 0.0), chroma=1.0), digest_params_first=False)
-    assert calls == ["DENSITY", "DCMY", "CONTRAST", "OFFSETS", "12TO10", "LOOK"]
+    assert calls == ["DENSITY", "DCMY", "CONTRAST", "OFFSETS", "RANGE_ADJ", "12TO10", "LOOK"]
+
+
+@pytest.mark.integration
+def test_pipeline_records_measured_12to10_clip_fractions():
+    from spektrafilm.runtime.stages.frontier_scanning import FrontierScanningStage
+    seen = {}
+    orig = FrontierScanningStage.render
+
+    def render(self, d):
+        out = orig(self, d)
+        seen.update(self.last_auto_exposure or {})
+        return out
+
+    import unittest.mock as um
+    with um.patch.object(FrontierScanningStage, "render", render):
+        simulate(_scene(), _p(auto_exposure=True), digest_params_first=False)
+    assert seen["density_per_code"] == 1 / 512
+    for k in ("post_12to10_low_frac", "post_12to10_high_frac"):
+        assert 0.0 <= seen[k] <= 1.0
 
 
 @pytest.mark.integration
