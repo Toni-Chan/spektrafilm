@@ -40,12 +40,14 @@ Bus facts (negative):
   pipeline uses the exact mean; the integer truncation (< 1 code,
   < 0.002 D) is not reproduced.
 * ``C`` is the prototype-model correction, clamped to ``[-100, +100]``
-  **[CODE]**. Default ``C = 0``: mean-centering only, without the 52-feature
-  ``NegaAeParam.dat`` model (not implemented). ``C`` is exposed as
-  ``ae_correction`` for manual use.
+  **[CODE]**. Default ``C = 0``: mean-centering only. ``C`` is exposed as
+  ``ae_correction`` for manual use; the 52-feature ``NegaAeParam.dat`` model
+  (:mod:`frontier_ae_model`, opt-in ``auto_exposure_model``, V30) can supply
+  it instead.
 * ``CONTRAST``: ``y = 512 + (k / 1000)(x - 512)`` **[CODE]**. The simulation's
   ``contrast`` preset slope plays the role of ``k / 1000`` (``standard`` =
-  1.0 = ``k = 1000``) **[ESTIMATE]**; auto-``k`` is not implemented.
+  1.0 = ``k = 1000``) **[ESTIMATE]**; the opt-in auto-``k``
+  (:mod:`frontier_auto_setup`, ``auto_contrast``, V28) multiplies on top.
 * ``RANGE_ADJ``: ``y = 512 + 0.875 (x - 512)`` **[CODE]** (``FUN_100553d8``,
   ``a1 = 0.875`` @ 0x10147ca8, ``a0 = 64``), between ``CONTRAST`` and
   ``12TO10``. With 512 codes/D the 10-bit window therefore spans
@@ -104,10 +106,11 @@ DEFAULT_AE_CORRECTION = 0.0
 #: the spektrafilm step that plays each role ("—" = not modelled).
 RUNTIME_STAGE_ORDER = (
     ("FILM_END", "frontier_render.remove_base (stock base, not per-roll)"),
-    ("GRAY_BALANCE", "stock mid-grey balance inside apply_gradation (per-channel d_mid)"),
-    ("DENSITY", "frontier_auto_exposure.auto_exposure_density"),
+    ("GRAY_BALANCE", "stock mid-grey balance inside apply_gradation (per-channel d_mid); "
+                     "opt-in scene auto WB: frontier_auto_wb (NegaAwbParam.dat)"),
+    ("DENSITY", "frontier_auto_exposure.auto_exposure_density (C: ae_correction or frontier_ae_model)"),
     ("DCMY", "frontier_vm.apply_dcmy_keys"),
-    ("CONTRAST", "frontier_render.apply_gradation (+ apply_user_offsets)"),
+    ("CONTRAST", "frontier_render.apply_gradation (+ opt-in auto k, frontier_auto_setup; + apply_user_offsets)"),
     ("RANGE_ADJ", "frontier_auto_exposure.apply_range_adj"),
     ("12TO10", "frontier_auto_exposure.apply_12to10"),
     ("HYPER_TONE", "frontier_hypertone (Tone Adjust) / frontier_local_tone.hyper_tone"),
