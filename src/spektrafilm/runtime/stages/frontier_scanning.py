@@ -115,6 +115,17 @@ class FrontierScanningStage:
         from spektrafilm.model.frontier_vm import load_input_matrix, resolve_input_matrix_id
         self.input_matrix = load_input_matrix(
             resolve_input_matrix_id(getattr(self._fr, "input_matrix", "auto"), method))
+        from spektrafilm.model.frontier_print_chain import PRINT_CHAINS, PRINT_OUTPUT_LUTS, resolve_tables
+        self.print_chain = getattr(self._fr, "print_chain", "labeled")
+        if self.print_chain not in PRINT_CHAINS:
+            raise ValueError(f"unknown Frontier print_chain {self.print_chain!r}; choose from {PRINT_CHAINS}")
+        self.print_tables = getattr(self._fr, "print_tables", "auto")
+        self.print_output_lut = getattr(self._fr, "print_output_lut", "fs3d")
+        if self.print_output_lut not in PRINT_OUTPUT_LUTS:
+            raise ValueError(f"unknown Frontier print_output_lut {self.print_output_lut!r}")
+        self.print_stdtone_strength = float(getattr(self._fr, "print_stdtone_strength", 1.0))
+        self.labeled = self.print_chain == "labeled"
+        self.table_source = resolve_tables(self.print_tables) if self.labeled else None
         self.output_lut = getattr(self._fr, "output_lut", "off")
         if self.output_lut not in ("off", "fs3d_pd2srgb"):
             raise ValueError(f"unknown Frontier output LUT {self.output_lut!r}")
@@ -134,16 +145,33 @@ class FrontierScanningStage:
             self.stdtone or self.color3d or self.chroma != 0.0
             or not tone_adjust_is_noop(self.tone_adjust)
         )
-        if (self.output_lut == "fs3d_pd2srgb" or self._look_on) and self._fr.output_space != "sRGB":
+        if self.labeled and self._fr.output_space != "sRGB":
+            raise ValueError(
+                "the labeled Frontier print chain (FS3D_PD2Srgb) produces sRGB; "
+                "set output_space='sRGB' or print_chain='placeholder'"
+            )
+        if not self.labeled and (self.output_lut == "fs3d_pd2srgb" or self._look_on) and self._fr.output_space != "sRGB":
             raise ValueError(
                 "output_lut / STDTONE / COLOR3D / CHROMA / Tone Adjust produce sRGB; "
                 "set output_space='sRGB'"
             )
-        if self.stdtone or self.color3d:
+        if not self.labeled and (self.stdtone or self.color3d):
             from spektrafilm.model.frontier_look import resolve_colordata_path
             resolve_colordata_path()  # fail early with a clear message
+        if self.labeled:
+            legacy = [n for n, on in (("stdtone", self.stdtone), ("color3d", self.color3d),
+                                      ("output_lut", self.output_lut != "off"),
+                                      ("look_domain", self.look_domain != DEFAULT_LOOK_DOMAIN),
+                                      ("stdtone_strength", self.stdtone_strength != DEFAULT_STDTONE_STRENGTH)) if on]
+            if legacy:
+                raise ValueError(
+                    f"{', '.join(legacy)} belong to the placeholder print chain (they stack the look on the "
+                    "rendered sRGB). The labeled chain always runs STDTONE, COLOR3D and FS3D_PD2Srgb; use "
+                    "print_tables / print_stdtone_strength / print_output_lut, or set print_chain='placeholder'."
+                )
         if not tone_adjust_is_noop(self.tone_adjust):
             resolve_negaref_path()  # fail early with a clear message
+        self.stage_trace: list[str] = []
 
         dc = np.asarray(film.data.density_curves, dtype=np.float64)
         self._data_min = np.minimum(0.0, -np.asarray(film_render_params.grain.density_min, dtype=np.float64))
@@ -218,6 +246,7 @@ class FrontierScanningStage:
         )
         if not isinstance(d, InstrumentDensity):
             d = InstrumentDensity(d, base_removed=True)  # tap contract: injected density is base-removed
+        trace = self.stage_trace = ["NegaInput"]
         # Runtime order [CODE] (frontier_auto_exposure.RUNTIME_STAGE_ORDER): FILM_END (base
         # removal, in to_density) -> GRAY_BALANCE (stock mid-grey, per-channel d_mid inside
         # apply_gradation; it commutes with the uniform DENSITY shift) -> DENSITY -> DCMY ->
@@ -232,6 +261,7 @@ class FrontierScanningStage:
             from spektrafilm.model.frontier_auto_wb import apply_gray_balance, auto_wb_codes
             self.last_auto_wb = auto_wb_codes(d, self.stock_reference.d_mid, self.base_density)
             d = apply_gray_balance(d, (self.last_auto_wb["dR"], 0, self.last_auto_wb["dB"]))
+            trace.append("GRAY_BALANCE")
         else:
             self.last_auto_wb = None
         if ae_on:
@@ -247,6 +277,7 @@ class FrontierScanningStage:
                                         face_mask=self.ae_face_mask, face_boxes=self.ae_face_boxes)
                 c = model["C"]
             d, self.last_auto_exposure = auto_exposure_density(d, self.stock_reference.d_mid, c=c)
+            trace.append("DENSITY")
             self.last_auto_exposure["c_source"] = "model" if model is not None else "manual"
             if model is not None:
                 self.last_auto_exposure["model"] = model
@@ -272,12 +303,16 @@ class FrontierScanningStage:
         if any(dcmy):
             from spektrafilm.model.frontier_vm import apply_dcmy_keys
             d = apply_dcmy_keys(d, dcmy, negative=True)
+        if any(dcmy):
+            trace.append("DCMY")
         log_e = apply_gradation(d, self.render_profile, self._fr.contrast, self.stock_reference)
         if k_auto is not None and k_auto != 1000:
             # CONTRAST y = 512 + (k/1000)(x - 512) [CODE]; pivot 512 <-> log_e 0 (d = d_mid),
             # applied on top of the contrast preset slope [ESTIMATE composition].
             log_e = np.asarray(log_e) * (k_auto / 1000.0)
         log_e = apply_user_offsets(log_e, self._fr.density_offset, self._fr.brightness_offset)
+        if self.labeled:
+            return self._labeled_codes(log_e, trace)
         if ae_on:
             # RANGE_ADJ (512 + 0.875 (x - 512)) then 12TO10 = clamp(x, 0, 1023), after
             # DCMY / CONTRAST / offsets ([CODE] FUN_100553d8, FUN_1005545c). The
@@ -297,6 +332,34 @@ class FrontierScanningStage:
             lin = frontier_sharpen(lin, self._fr.sharpness)
         return lin
 
+    def _labeled_codes(self, log_e, trace) -> np.ndarray:
+        """Labeled chain: post-CONTRAST log_e -> 10-bit DippA codes (FRONTIER_RENDERED tap).
+
+        CONTRAST -> RANGE_ADJ (512 + 0.875 (x - 512)) -> 12TO10 = clamp(x, 0, 1023),
+        with the [ESTIMATE] code <-> density mapping of frontier_auto_exposure
+        (stock mid-grey at the 512 pivot, 1/512 D per code). Unlike the placeholder
+        chain, the 0.875 RANGE_ADJ gain is kept: it sets the density span that
+        enters the fixed STDTONE curve.
+        """
+        from spektrafilm.model.frontier_auto_exposure import (
+            apply_12to10, apply_range_adj, codes_to_log_exposure, log_exposure_to_codes,
+        )
+        gamma = self.stock_reference.gamma
+        codes = apply_12to10(apply_range_adj(log_exposure_to_codes(log_e, gamma)))
+        trace += ["CONTRAST", "RANGE_ADJ", "12TO10"]
+        tone_adjust = getattr(self._fr, "tone_adjust", "standard")
+        from spektrafilm.model.frontier_hypertone import apply_hypertone, tone_adjust_is_noop
+        if not tone_adjust_is_noop(tone_adjust):
+            codes = apply_hypertone(codes, tone_adjust=tone_adjust,
+                                    spatial=self._spatial_on() and np.ndim(codes) == 3)
+            trace.append("HYPER_TONE(tone_adjust)")
+        if self._fr.hyper_tone and self._spatial_on() and np.ndim(codes) == 3:
+            from spektrafilm.model.frontier_local_tone import hyper_tone
+            le = codes_to_log_exposure(codes, gamma)
+            codes = apply_12to10(log_exposure_to_codes(hyper_tone(np.asarray(le), self._fr.hyper_tone), gamma))
+            trace.append("HYPER_TONE")
+        return np.asarray(codes)
+
     def output(self, rendered: np.ndarray) -> np.ndarray:
         from spektrafilm.model.frontier_render import to_output
         from spektrafilm.model.frontier_hypertone import DEFAULT_TONE_ADJUST, tone_adjust_is_noop
@@ -309,6 +372,24 @@ class FrontierScanningStage:
         stdtone_strength = float(getattr(self._fr, "stdtone_strength", DEFAULT_STDTONE_STRENGTH))
         tone_adjust = getattr(self._fr, "tone_adjust", DEFAULT_TONE_ADJUST)
         look_on = stdtone or color3d or chroma != 0.0 or not tone_adjust_is_noop(tone_adjust)
+        if self.labeled:
+            from spektrafilm.model.frontier_print_chain import apply_print_chain
+            trace = self.stage_trace
+            enc = apply_print_chain(
+                rendered, source=self.table_source, stdtone_strength=self.print_stdtone_strength,
+                chroma=chroma, output_lut=self.print_output_lut, trace=trace,
+            )
+            if self._fr.sharpness != "off" and self._spatial_on() and np.ndim(enc) == 3:
+                import colour
+                from spektrafilm.model.frontier_local_tone import frontier_sharpen
+                enc = colour.cctf_encoding(
+                    frontier_sharpen(colour.cctf_decoding(np.clip(enc, 0, 1), function="sRGB"), self._fr.sharpness),
+                    function="sRGB")
+                trace.append("YMIX_HYPER_SHARP(surrogate)")
+            if not self._io.output_cctf_encoding:
+                import colour
+                enc = colour.cctf_decoding(np.clip(enc, 0, 1), function="sRGB")
+            return np.asarray(enc)
         if self.output_lut == "fs3d_pd2srgb" or look_on:
             from spektrafilm.model.frontier_look import apply_preference_look
             from spektrafilm.model.frontier_vm import (

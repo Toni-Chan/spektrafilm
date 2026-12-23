@@ -131,21 +131,36 @@ def test_matrix_changes_colour_not_grey_order():
     assert np.max(np.abs(fac - legacy)) > 1e-3
     ramp = simulate(_ramp(), _p(), digest_params_first=False)
     assert np.all(np.diff(ramp[0].mean(axis=1)) > 0)
-    assert np.ptp(fac[0, 3]) < 0.05  # mid grey stays near neutral
+    assert np.ptp(fac[0, 3]) < 0.08  # mid grey stays near neutral (labeled chain: slightly warm, see FRONTIER_COLOR_SCIENCE.md 2.3)
 
 
 @pytest.mark.integration
 def test_gains_cancel_in_rendered_output(monkeypatch):
-    """Gradation re-normalises by the stock gamma in the same space, so gains drop out."""
-    with_g = simulate(_colour_patches(), _p(), digest_params_first=False)
+    """Placeholder chain: gradation re-normalises by the stock gamma in the same space, so gains drop out."""
+    with_g = simulate(_colour_patches(), _p(print_chain="placeholder"), digest_params_first=False)
     orig = fv.load_input_matrix
 
     def no_gains(mid):
         im = orig(mid)
         return None if im is None else fv.InputMatrix(im.id, im.matrix, np.ones(3), im.provenance, im.gains_provenance)
     monkeypatch.setattr(fv, "load_input_matrix", no_gains)
-    without = simulate(_colour_patches(), _p(), digest_params_first=False)
+    without = simulate(_colour_patches(), _p(print_chain="placeholder"), digest_params_first=False)
     np.testing.assert_allclose(with_g, without, atol=2e-6)
+
+
+@pytest.mark.integration
+def test_labeled_chain_keeps_input_gains(monkeypatch):
+    """Labeled chain: STDTONE is a fixed curve on absolute codes, so INPUT_1DLUT_2 gains do not drop out."""
+    with_g = simulate(_colour_patches(), _p(print_chain="labeled"), digest_params_first=False)
+    orig = fv.load_input_matrix
+
+    def no_gains(mid):
+        im = orig(mid)
+        return None if im is None else fv.InputMatrix(im.id, im.matrix, np.ones(3), im.provenance, im.gains_provenance)
+    monkeypatch.setattr(fv, "load_input_matrix", no_gains)
+    without = simulate(_colour_patches(), _p(print_chain="labeled"), digest_params_first=False)
+    assert np.max(np.abs(with_g - without)) > 1e-3
+
 
 
 @pytest.mark.integration
@@ -169,13 +184,14 @@ def test_density_tap_is_matrixed_and_injectable():
 
 @pytest.mark.integration
 def test_output_lut_optional_stage():
-    off = simulate(_colour_patches(), _p(), digest_params_first=False)
-    on = simulate(_colour_patches(), _p(output_lut="fs3d_pd2srgb"), digest_params_first=False)
+    # placeholder chain: the optional output LUT stacked on the rendered sRGB
+    off = simulate(_colour_patches(), _p(print_chain="placeholder"), digest_params_first=False)
+    on = simulate(_colour_patches(), _p(print_chain="placeholder", output_lut="fs3d_pd2srgb"), digest_params_first=False)
     assert on.shape == off.shape and on.min() >= 0 and on.max() <= 1
     assert np.max(np.abs(on - off)) > 1e-3
     assert np.max(np.abs(on[0, 3] - off[0, 3])) < 5e-3  # grey patch nearly unchanged
     with pytest.raises(ValueError):
-        SimulationPipeline(_p(output_lut="fs3d_pd2srgb", output_space="AdobeRGB"))
+        SimulationPipeline(_p(print_chain="placeholder", output_lut="fs3d_pd2srgb", output_space="AdobeRGB"))
 
 
 @pytest.mark.unit

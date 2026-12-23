@@ -37,7 +37,11 @@ def test_frontier_mid_grey_is_near_neutral():
     img = np.full((4, 4, 3), 0.184)
     out = simulate(img, _frontier_params(), digest_params_first=False)
     rgb = out[0, 0]
-    assert np.ptp(rgb) < 0.05, rgb
+    # Labeled chain: the Frontier neutral axis is not perfectly neutral (mid-grey
+    # sits slightly warm, B a little below R/G; FRONTIER_COLOR_SCIENCE.md 2.3).
+    assert np.ptp(rgb) < 0.08, rgb
+    legacy = simulate(img, _frontier_params(print_chain="placeholder"), digest_params_first=False)
+    assert np.ptp(legacy[0, 0]) < 0.05, legacy[0, 0]
 
 
 def test_frontier_bypasses_printing():

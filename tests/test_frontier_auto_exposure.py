@@ -381,19 +381,23 @@ def test_gui_manifest_exposes_auto_exposure_fields():
 
 @pytest.mark.integration
 def test_off_by_default_is_identity_and_never_touches_the_stage(monkeypatch):
-    base = simulate(_scene(), _p(), digest_params_first=False)
+    base = simulate(_scene(), _p(print_chain="placeholder"), digest_params_first=False)
 
     def boom(*a, **k):
         raise AssertionError("DENSITY stage ran while auto_exposure is off")
 
     monkeypatch.setattr(ae, "auto_exposure_density", boom)
     monkeypatch.setattr(ae, "clamp_12to10_log_exposure", boom)
+    # Placeholder chain: RANGE_ADJ / 12TO10 only run with auto_exposure. (The labeled
+    # default chain always applies RANGE_ADJ -> 12TO10 before STDTONE.)
     monkeypatch.setattr(ae, "apply_range_adj", boom)
     monkeypatch.setattr(ae, "apply_12to10", boom)
-    explicit = simulate(_scene(), _p(auto_exposure=False, ae_correction=0.0), digest_params_first=False)
+    explicit = simulate(_scene(), _p(print_chain="placeholder", auto_exposure=False, ae_correction=0.0),
+                        digest_params_first=False)
     np.testing.assert_array_equal(base, explicit)
     # ae_correction is ignored while the stage is off
-    ignored = simulate(_scene(), _p(auto_exposure=False, ae_correction=50.0), digest_params_first=False)
+    ignored = simulate(_scene(), _p(print_chain="placeholder", auto_exposure=False, ae_correction=50.0),
+                       digest_params_first=False)
     np.testing.assert_array_equal(base, ignored)
 
 
@@ -452,7 +456,8 @@ def test_stage_order_density_before_dcmy_before_contrast_before_12to10_before_lo
     spy(ae, "apply_range_adj", "RANGE_ADJ")
     spy(ae, "apply_12to10", "12TO10")
     spy(fl, "apply_preference_look", "LOOK")  # HYPER_TONE -> MONOTONE -> STDTONE -> CHROMA -> COLOR3D
-    simulate(_scene(), _p(auto_exposure=True, dcmy_keys=(4.0, 0.0, 0.0), chroma=1.0), digest_params_first=False)
+    simulate(_scene(), _p(print_chain="placeholder", auto_exposure=True, dcmy_keys=(4.0, 0.0, 0.0), chroma=1.0),
+             digest_params_first=False)
     assert calls == ["DENSITY", "DCMY", "CONTRAST", "OFFSETS", "RANGE_ADJ", "12TO10", "LOOK"]
 
 

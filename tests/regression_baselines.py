@@ -107,6 +107,10 @@ def compute_case_output(case: RegressionCase) -> np.ndarray:
     image = build_case_image(case.image_recipe)
     params = make_fast_test_params(film_profile=case.film_profile, print_profile=case.print_profile)
     params.scanner.method = case.scanner_method
+    if case.scanner_method in ("frontier_sp500", "frontier_sp3000"):
+        # Pin the analytic STDTONE / COLOR3D fits so the snapshot does not depend on
+        # whether a local ColorData.dat (SPEKTRAFILM_COLORDATA) is present.
+        params.scanner.frontier.print_tables = "analytic"
 
     if case.output_mode == "negative_density":
         params.taps.collect = "cmy_film"

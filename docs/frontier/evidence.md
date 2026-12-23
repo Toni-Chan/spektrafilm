@@ -117,3 +117,18 @@ Use in the simulation:
 | LED peak/FWHM validation | FRT-15 |
 | Sharpening and Hyper Tone kernels | FRT-16 |
 | Auto setup behaviour on a known roll | FRT-17 |
+
+## Labeled Frontier print chain (default since this change)
+
+`scanner.frontier.print_chain = "labeled"` (default) renders colour negatives through the labeled Frontier stages only:
+
+`NegaInput (INPUT_MTX + INPUT_1DLUT_2) -> [GRAY_BALANCE, DENSITY: opt-in] -> DCMY -> CONTRAST -> RANGE_ADJ -> 12TO10 -> 21 STDTONE -> 22 CHROMA -> 23 COLOR3D -> 25 FS3D_PD2Srgb`
+
+* STDTONE is the DippA -> PD positive tone curve (strength `print_stdtone_strength`, default 1.0). It replaces the placeholder log-linear gradation + extended Reinhard + sRGB-matrix rendering, which stays available as `print_chain = "placeholder"` (bit-identical to the previous default).
+* Code mapping [ESTIMATE]: stock mid-grey -> 512 pivot, 1/512 D per code, then RANGE_ADJ gain 0.875 kept (it sets the density span entering the fixed STDTONE curve), then clamp [0, 1023].
+* STDTONE / COLOR3D source `print_tables`: `auto` uses official ColorData.dat set A when available (`SPEKTRAFILM_COLORDATA`), otherwise the clean-room analytic fits from sp500-native `docs/FRONTIER_COLOR_SCIENCE.md` (Richards per channel; poly31). Stage 25 uses the shipped official FS3D_PD2Srgb 33^3 LUT (`print_output_lut = "fs3d"`).
+* Analytic STDTONE is evaluated at `x = code / 1023` [ESTIMATE]; the per-frame lo/hi normalisation in the published formula is an sp500-native addition.
+* NegaInput default stays `sp500_unit_3163563`. Its INPUT_MTX is the factory matrix in the VM's `NegaInput_RD3.prf` (first element 1.092624 [DATA]). The `SP500_NEGA_MTX` printed in FRONTIER_COLOR_SCIENCE.md (first element 1.082308) is not that file's matrix, so it is not added.
+* Not included (custom sp500-native additions, not labeled Frontier stages): per-frame lo/hi percentile normalisation, lo/hi neutral trims, `shape_tone_curve`, `green_shift`, Kodak golden bell, FilmChannel modes, vibrance damping, reversal/B&W modes.
+* FdiaSetup auto stages (GRAY_BALANCE auto WB, DENSITY AE, auto CONTRAST) remain opt-in and off by default; all are additive code shifts.
+* The legacy options `stdtone`, `color3d`, `output_lut`, `look_domain`, `stdtone_strength` belong to the placeholder chain and raise an error in the labeled chain.

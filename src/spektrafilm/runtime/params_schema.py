@@ -99,7 +99,26 @@ class FrontierParams:
     # previous behaviour (no input matrix, only the spectral capture crosstalk).
     input_matrix: Literal["auto", "sp500_unit_3163563", "sp500_mean_3units",
                           "fuji_generic_nega", "none"] = "auto"
-    # Optional FS3D_PD2Srgb 33^3 output LUT (sRGB output only); off by default.
+    # Print chain of the Frontier negative rendering.
+    # "labeled" (default): the labeled Frontier stages in runtime order
+    #   NegaInput -> GRAY_BALANCE / DENSITY (opt-in) -> DCMY -> CONTRAST ->
+    #   RANGE_ADJ -> 12TO10 -> 21 STDTONE -> 22 CHROMA -> 23 COLOR3D -> 25 FS3D_PD2Srgb.
+    #   STDTONE is the DippA -> PD positive tone curve (replaces the placeholder
+    #   log-linear gradation + extended Reinhard). STDTONE strength 1.0 by default.
+    # "placeholder": the previous rendering (stock-anchored log-linear gradation,
+    #   extended Reinhard, sRGB matrix placeholder) with the optional look stages
+    #   (stdtone / color3d / chroma / output_lut) stacked on the rendered sRGB.
+    print_chain: Literal["labeled", "placeholder"] = "labeled"
+    # STDTONE / COLOR3D source in the labeled chain: "auto" uses the official
+    # ColorData.dat set A tables when available (SPEKTRAFILM_COLORDATA), else the
+    # clean-room analytic fits; "official" requires the file; "analytic" forces the fits.
+    print_tables: Literal["auto", "official", "analytic"] = "auto"
+    # Stage 25 in the labeled chain: the shipped official FS3D_PD2Srgb 33^3 LUT,
+    # or the clean-room analytic fit.
+    print_output_lut: Literal["fs3d", "analytic"] = "fs3d"
+    # Blend of STDTONE toward identity in the labeled chain (1 = full curve).
+    print_stdtone_strength: float = 1.0
+    # Placeholder chain only: optional FS3D_PD2Srgb 33^3 output LUT (sRGB output only); off by default.
     output_lut: Literal["off", "fs3d_pd2srgb"] = "off"
     # Optional preference-look stages in the 10-bit PD domain, after Hyper Tone
     # and before the PD->sRGB LUT. Off by default (current output unchanged).

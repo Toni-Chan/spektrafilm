@@ -19,6 +19,9 @@ COLORDATA_AVAILABLE = COLORDATA.is_file() and COLORDATA.stat().st_size == fl.COL
 def _p(**fr):
     p = make_fast_test_params()
     p.scanner.method = "frontier_sp500"
+    # The optional stacked look stages (stdtone / color3d / output_lut / look_domain /
+    # stdtone_strength) belong to the placeholder chain; the labeled chain is the default.
+    p.scanner.frontier.print_chain = "placeholder"
     for k, v in fr.items():
         setattr(p.scanner.frontier, k, v)
     return digest_params(p)
